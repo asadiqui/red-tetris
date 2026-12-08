@@ -1,0 +1,4 @@
+{
+  "extends": "@istanbuljs/nyc-config-babel",
+  "exclude": ["build", "test"]
+}

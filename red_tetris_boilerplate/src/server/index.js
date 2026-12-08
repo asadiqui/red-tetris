@@ -42,7 +42,7 @@ export function create(params){
   const promise = new Promise( (resolve, reject) => {
     const app = require('http').createServer()
     initApp(app, params, () =>{
-      const io = require('socket.io')(app)
+      const io = require('socket.io')(app, { cors: { origin: true } })
       const stop = (cb) => {
         io.close()
         app.close( () => {

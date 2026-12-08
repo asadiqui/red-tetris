@@ -1,7 +1,6 @@
-import React from 'react'
-import ReactDom from 'react-dom'
-import createLogger from 'redux-logger'
-import thunk from 'redux-thunk'
+import { createRoot } from 'react-dom/client'
+import { createLogger } from 'redux-logger'
+import { thunk } from 'redux-thunk'
 import { createStore, applyMiddleware } from 'redux'
 import { Provider } from 'react-redux'                                                                                                                                                    
 import {storeStateMiddleWare} from './middleware/storeStateMiddleWare'
@@ -17,10 +16,10 @@ const store = createStore(
   applyMiddleware(thunk, createLogger())
 )
 
-ReactDom.render((
+createRoot(document.getElementById('tetris')).render(
   <Provider store={store}>
     <App/>
   </Provider>
-), document.getElementById('tetris'))
+)
 
 store.dispatch(alert('Soon, will be here a fantastic Tetris ...'))

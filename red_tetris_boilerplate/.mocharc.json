@@ -1,0 +1,15 @@
+{
+  "require": [
+    "@babel/register",
+    "jsdom-global/register"
+  ],
+  "spec": [
+    "test/*.js"
+  ],
+  "ui": "bdd",
+  "reporter": "spec",
+  "node-option": [
+    "no-experimental-detect-module"
+  ],
+  "exit": true
+}

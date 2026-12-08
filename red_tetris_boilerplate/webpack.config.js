@@ -1,21 +1,34 @@
-var path = require('path');
+const path = require('path')
 
 module.exports = {
   entry: './src/client/index.js',
-
   output: {
     path: path.join(__dirname, 'build'),
-    filename: 'bundle.js'
+    filename: 'bundle.js',
+    publicPath: '/',
   },
-
   module: {
-    loaders: [{
+    rules: [{
       test: /\.js$/,
       exclude: /node_modules/,
-      loader: 'babel',
-      query:{
-        presets: ["es2015", "react", "stage-0"]
-      }
-    }]
-  }
-};
+      use: {
+        loader: 'babel-loader',
+        options: {
+          configFile: false,
+          babelrc: false,
+          presets: [
+            ['@babel/preset-env', { targets: 'defaults' }],
+            ['@babel/preset-react', { runtime: 'automatic' }],
+          ],
+        },
+      },
+    }],
+  },
+  devServer: {
+    static: { directory: __dirname },
+    historyApiFallback: true,
+    hot: true,
+    host: '0.0.0.0',
+    port: 8080,
+  },
+}
