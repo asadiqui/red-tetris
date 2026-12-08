@@ -1,6 +1,6 @@
 # Red Tetris Client/Server Protocol
 
-**Status: proposed; Teammate B review is pending.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. Review and agree this contract together before treating it as frozen. If a decision changes, update this document and both implementations together.
+**Status: frozen. Reviewed and agreed by both teammates on 2026-12-08.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
 
 ## 1. Source requirements and scope
 
@@ -12,7 +12,7 @@ This contract assigns the browser board and game calculations to Teammate B. The
 
 - Use Socket.IO events with the names and JSON-compatible payloads below. Do not use the boilerplate's generic `action` event for new game messages.
 - A command is a client-to-server event with a Socket.IO acknowledgement callback. Its response is `{ "ok": true, "data": ... }` or `{ "ok": false, "error": { "code": "...", "message": "..." } }`.
-- Every command includes a client-generated `requestId` string (1–64 characters). Request IDs are scoped to a socket connection. Retrying the same command with the same `requestId` and identical payload returns the original acknowledgement and does not repeat side effects. Reusing the ID with a different payload returns `REQUEST_ID_REUSED`.
+- Every command except `piece:request` includes a client-generated `requestId` string (1–64 characters). `piece:request` is a pure read by index and is already idempotent, so it carries no `requestId`. Request IDs are scoped to a socket connection. Retrying the same command with the same `requestId` and identical payload returns the original acknowledgement and does not repeat side effects. Reusing the ID with a different payload returns `REQUEST_ID_REUSED`.
 - Server notifications are server-to-client events and have no acknowledgement. The server sends room notifications only to the relevant Socket.IO room. For a player-originated update that is relayed to opponents, exclude the sender.
 - The server associates each socket with its joined room and server-assigned `playerId`. After join, commands do not accept a room or player ID from the client; identity and room scope come from the socket membership. `roundId` is required for round-scoped commands.
 - Room keys are case-sensitive. The client parses exactly two non-empty path segments after the leading slash, percent-decodes each once, trims surrounding whitespace, and passes the resulting `room` and `playerName`. The proposed validation limit is 1–64 characters after trimming; reject control characters. Duplicate display names are allowed because `playerId` is the identity.
@@ -40,6 +40,8 @@ The proposed server room phases are `waiting`, `running`, and `over`.
 - A disconnect removes the player. If the round is running, that player is treated as eliminated. Host migration is sent after membership changes. The running round ends when one active player remains; that player wins. If no active player remains, there is no winner.
 - A solo top-out ends the round with `winner: null` and reason `solo_top_out`. This is a proposed resolution of a behavior the PDF does not specify. A host disconnect does not stop the round if other active players remain.
 - `game:started` and `game:restarted` are sent to all room members. `game:over` is emitted once per round. Joiners admitted during `over` are part of the roster when the host restarts.
+- **Refresh and reconnect.** There is no reconnect or rejoin mechanism. A browser refresh or a closed tab is a Socket.IO disconnect and is handled exactly like any other disconnect above. If the round is running, the player is eliminated and cannot return to it: opening the same `/<room>/<player_name>` URL sends a new `room:join`, which returns `ROOM_LOCKED`, and the client shows a "game in progress" screen until the round ends. In `waiting` or `over`, the same URL joins as a new player with a new `playerId`. A rejoin token that restores a running player is out of scope for the mandatory part.
+- **After `game:over`.** Every client stops its game loop and input handling when it receives `game:over`, including the winner's client. Eliminated players stay in the room and keep receiving `spectrum:updated` for the remaining players until `game:over`, so they can keep watching.
 
 ## 5. Events and payloads
 
@@ -110,22 +112,21 @@ For no remaining player or solo top-out, `winner` is `null`; use reason `no_acti
 **Client → server command: `piece:request`**
 
 ```json
-{ "requestId": "piece-alice-0", "roundId": "round-opaque-id", "index": 0 }
+{ "roundId": "round-opaque-id", "fromIndex": 0, "count": 5 }
 ```
 
-Each player has their own next expected index, starting at zero each round. The room has one shared sequence indexed from zero. On a valid request, the server returns the descriptor at that index and advances only that requesting player's cursor. If another player asks for the same index later, return the exact cached descriptor; a player's timing never advances another player's cursor. Requests must be sequential for that player: a different index than expected returns `PIECE_INDEX_MISMATCH`. Retrying an already acknowledged `requestId` returns the original piece without advancing again.
+The room has one shared sequence per round, indexed from zero. The server keeps no per-player cursor: a request returns the descriptors at indices `fromIndex` through `fromIndex + count - 1`, in order, and a player's timing or request order never changes what any index contains. If the sequence is not yet long enough, the server extends it, caches the new descriptors, and returns them. Any later request for the same index, from any player, returns the exact cached descriptor. `fromIndex` is a non-negative integer and `count` is an integer from 1 to 16. Values outside those ranges, a non-integer value, or an index unreasonably far past the end of the sequence returns `BAD_REQUEST`. Repeating a request is safe because it has no side effect beyond extending the cached sequence.
 
-Success data contains `piece`:
+The client should request ahead of the piece it is playing, because it needs the next piece for the preview. A suggested pattern is to ask for the first five pieces when `game:started` or `game:restarted` arrives, then ask for another batch when fewer than two unplayed pieces are buffered. This avoids waiting on a network round trip at each spawn.
+
+Success data contains `pieces`:
 
 ```json
 {
-  "piece": {
-    "roundId": "round-opaque-id",
-    "index": 0,
-    "type": "O",
-    "origin": { "x": 3, "y": 0 },
-    "rotation": 0
-  }
+  "pieces": [
+    { "roundId": "round-opaque-id", "index": 0, "type": "O", "origin": { "x": 3, "y": 0 }, "rotation": 0 },
+    { "roundId": "round-opaque-id", "index": 1, "type": "I", "origin": { "x": 3, "y": 0 }, "rotation": 0 }
+  ]
 }
 ```
 
@@ -146,7 +147,9 @@ The exact randomizer and cross-round seed behavior remain implementation choices
 }
 ```
 
-`sequence` is a monotonically increasing integer per player per round, starting at 1. `heights` must contain exactly ten integers from 0 to 20 inclusive. The server accepts only newer sequences and relays `spectrum:updated` to the other room members with `{ "roundId", "playerId", "playerName", "sequence", "heights" }`. Duplicate/older sequences receive success data `{ "ignored": true }` and are not rebroadcast. The client decides when to publish a changed spectrum; no numeric latency or update interval is specified.
+`sequence` is a monotonically increasing integer per player per round, starting at 1. `heights` must contain exactly ten integers from 0 to 20 inclusive. The server accepts only newer sequences and relays `spectrum:updated` to the other room members with `{ "roundId", "playerId", "playerName", "sequence", "heights" }`. Duplicate/older sequences receive success data `{ "ignored": true }` and are not rebroadcast. No numeric latency or update interval is specified. The stack only changes when a piece locks, when lines clear, and when penalty rows are inserted, so the client should publish a spectrum on those three events and not on every frame.
+
+A spectrum of `null` (as in the `room:join` acknowledgement) means no spectrum has been published yet. Clients render it as ten zeros. At `game:started` and `game:restarted`, every client resets all stored opponent spectrums to ten zeros and restarts its own `sequence` at 1.
 
 ### 5.5 Line clears and penalty lines
 
@@ -161,7 +164,7 @@ The exact randomizer and cross-round seed behavior remain implementation choices
 }
 ```
 
-`count` must be a positive integer. The client emits this after its pure engine clears the lines. The server computes `penaltyCount = max(0, count - 1)`. Success data is `{ "penaltyCount": 1 }`. For a positive penalty, emit `penalty:received` to every other active player in the room, never to the sender:
+`count` must be an integer from 1 to 4, because a single locked piece can clear at most four rows. Any other value returns `INVALID_LINE_COUNT`. The client emits this after its pure engine clears the lines. The server computes `penaltyCount = max(0, count - 1)`. Success data is `{ "penaltyCount": 1 }`. For a positive penalty, emit `penalty:received` to every other active player in the room, never to the sender:
 
 ```json
 {
@@ -173,6 +176,10 @@ The exact randomizer and cross-round seed behavior remain implementation choices
 ```
 
 One cleared line yields zero penalty and no `penalty:received` event. `eventId` values are scoped to the sending player, event type, and round. Repeating a line-clear `eventId` returns the original acknowledgement without broadcasting another penalty. The recipient's client inserts the indestructible rows at the bottom of its own board; only active opponents receive the event, so target their sockets rather than eliminated clients who remain connected to the room.
+
+**Penalties and elimination.** The server never sends `penalty:received` to a player it has already marked eliminated, and it drops a penalty whose `roundId` is no longer current. A penalty can still reach a player who has topped out locally but whose `player:topOut` the server has not processed yet. That is harmless: the client ignores any `penalty:received` once it has reported its own top-out or has received `game:over`.
+
+**When the client applies penalty rows.** The client queues received penalty rows and inserts them when the next piece spawns, not while a piece is falling. If several arrive before that spawn, their counts are added together. Insertion pushes the existing stack up. If that pushes blocks above the top of the field, or the next piece then cannot enter, the client reports `player:topOut` as in section 5.6. This is a client-side choice and does not change any message.
 
 ### 5.6 Top-out and elimination
 
@@ -204,9 +211,8 @@ All command errors use the acknowledgement error envelope. At minimum implement 
 | `GAME_NOT_RUNNING` | Piece, spectrum, clear, or top-out command outside a running round. |
 | `PLAYER_NOT_ACTIVE` | Player has already been eliminated from this round. |
 | `ROUND_MISMATCH` | Command carries a stale or unknown `roundId`. |
-| `PIECE_INDEX_MISMATCH` | Requested piece index is not the player's next index. |
 | `INVALID_SPECTRUM` | Spectrum length or values violate section 5.4. |
-| `INVALID_LINE_COUNT` | Clear count is not a positive integer. |
+| `INVALID_LINE_COUNT` | Clear count is not an integer from 1 to 4. |
 | `REQUEST_ID_REUSED` | A request ID was reused with different command data. |
 
 An implementation may add specific error codes, but must preserve the envelope and room isolation. Never trust a payload `room`, `playerId`, `host`, `penaltyCount`, or `winner` supplied by the client; those values are derived from the socket and server state.
@@ -216,14 +222,16 @@ An implementation may add specific error codes, but must preserve the envelope a
 These examples are normative for the proposed contract and should be implemented as shared fixtures once Teammate B approves it.
 
 1. **Solo:** Alice joins `solo` and is host; host starts; Alice requests piece index 0; Alice reports top-out; server emits `game:over` with `winner: null`, `reason: "solo_top_out"`.
-2. **Different request timing, same pieces:** Alice and Bob join `duo` and start the same `roundId`. Alice requests indices 0 and 1 first. Later Bob requests indices 0 and 1. For this fixture, responses are respectively `{type:"O", origin:{x:3,y:0}, rotation:0}` and `{type:"I", origin:{x:3,y:0}, rotation:0}` for both players. Alice's early requests do not move Bob's cursor.
+2. **Different request timing, same pieces:** Alice and Bob join `duo` and start the same `roundId`. Alice requests `fromIndex: 0, count: 2` first. Later Bob sends the same request. For this fixture, both receive `{type:"O", origin:{x:3,y:0}, rotation:0}` at index 0 and `{type:"I", origin:{x:3,y:0}, rotation:0}` at index 1. Alice's earlier request does not change what Bob receives, and Bob can also ask for a single index such as `fromIndex: 1, count: 1` and get the same cached descriptor.
 3. **Penalty counts:** Alice reports `count: 1`; acknowledgement says `penaltyCount: 0` and no opponent event occurs. Alice then reports a new event with `count: 2`; acknowledgement says `penaltyCount: 1`, Bob receives one indestructible line, and Alice receives no penalty event.
 4. **Host migration:** Alice is host in `duo`; Alice disconnects; Bob receives `room:playerLeft` and `room:hostChanged` and becomes the host. If the round was running, Bob's round continues.
 5. **Late join:** Alice starts room `red`; Charlie's `room:join` for `red` is rejected with `ROOM_LOCKED`. Charlie can join a different room `blue` while `red` is running.
 6. **Room isolation:** Alice in `red` publishes a spectrum or causes a penalty. Members of `blue` receive neither notification. In `red`, spectrum and penalty notifications go only to peers, never back to the sender.
+7. **Refresh during a running round:** Alice and Bob are playing in `duo`. Alice refreshes her tab. Bob receives `room:playerLeft` with reason `disconnect` and, as the last active player, `game:over` with Bob as winner and reason `last_player`. Alice's new socket sends `room:join` for `duo` and gets `ROOM_LOCKED` if a new round has started, or joins as a new player if the room is in `over` or `waiting`.
+8. **Penalty after top-out:** Alice tops out and Bob clears 2 lines before the server has processed Alice's `player:topOut`. If Alice's client receives `penalty:received`, it ignores it. Once the server has marked Alice eliminated it sends her no further penalties.
 
-## 8. Review and unresolved items
+## 8. Agreed decisions
 
-The following are proposals requiring Teammate B review before implementation is considered contract-stable: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; per-player indexed piece requests and retry semantics; spectrum sequence/value validation; and client-reported line-clear/top-out authority. The PDF and work split do not determine these exact details.
+The PDF and work split do not determine the following details. Both teammates reviewed and agreed them: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; batched index-based piece requests (no per-player cursor, no `requestId`, count of 1–16); spectrum sequence/value validation and publish timing; the 1–4 line-clear limit; no reconnect (a refresh during a running round eliminates the player); clients stopping on `game:over`; penalty handling after elimination; penalty rows applied at the next spawn; and client-reported line-clear/top-out authority.
 
-No application handlers are implemented by this document. Step 2 onward should use this contract only after both teammates review and resolve any requested changes.
+No application handlers are implemented by this document. Step 2 onward can implement against this contract. Any later change needs both teammates' agreement and an update to this document and both implementations.
