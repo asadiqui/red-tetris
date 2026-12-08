@@ -53,13 +53,15 @@ Steps 0–1 are setup/coordination gates. Steps 2–8 depend on completing them.
 
 **Why / dependency:** The spec requires clearly defined shared responsibilities and a network protocol (V.2.2). The work split calls for a jointly authored `docs/protocol.md` (or shared TypeScript types). Teammate B's client and Teammate A's server need the same contract before parallel feature work.
 
-**Work:** Co-author the event names, direction, payload schema, room targeting, and success/error behavior for at least: joining/leaving; host changes; start/restart and game-over lifecycle; acquiring the shared piece sequence; player elimination/top-out notification; spectrum publication/relay; and penalty-line broadcast. Specify the URL-to-room/player values passed from the SPA, how a piece's shape/type and starting position/orientation are represented, how queue order is identified when players request at different times, and how `n` cleared lines maps to `n - 1` opponent lines. Document which side computes board state, spectrum, line clears, and top-out; Teammate B owns the pure game engine and spectrum calculation, while the server orchestrates room/winner state. Define validation and room isolation for each event.
+**Work:** Draft the event names, direction, payload schema, room targeting, and success/error behavior for joining/leaving; host changes; start/restart and game-over lifecycle; acquiring the shared piece sequence; player elimination/top-out notification; spectrum publication/relay; and penalty-line broadcast. Specify URL-to-room/player values, piece type and spawn transform, how players at different speeds index the same sequence, and how `n` cleared lines maps to `n - 1` opponent lines. Document ownership of board state, spectrum, line clears, and top-out. A proposed contract is now in [`docs/protocol.md`](protocol.md); review it with Teammate B and revise it until both agree before treating it as frozen.
 
-**Acceptance / verification:** The protocol document is complete enough that both developers can independently implement a stub and agree on all event names and payload fixtures. Contract examples cover one player, multiple players, different piece-request timings, one or more cleared lines, host departure, room isolation, and rejected late joins. Review it together with Teammate B before treating it as frozen.
+**Acceptance / verification:** Both developers have reviewed and agreed on all event names, payload fixtures, validation and lifecycle behavior, and can independently implement compatible stubs. Examples cover solo play, multiplayer, different piece-request timings, one and multiple cleared lines, host departure, room isolation, and rejected late joins. This documentation draft exists, but joint review is still pending; do not start dependent implementation against it as a frozen contract until that review occurs.
 
-**Dependencies / risks:** Exact payload keys, whether pieces are pushed or requested, queue indexing/seeding, and the top-out/elimination authority are not specified by the official PDF or fixed by the work split. Agree them explicitly here; do not present one option as an official requirement. Any change later requires updating both implementations and the protocol.
+**Dependencies / risks:** The official PDF and work split leave event names, payload keys, piece request/push strategy, sequence indexing/randomization, spawn encoding, host election, disconnect handling, and solo top-out behavior open. `docs/protocol.md` records concrete proposals for these choices, clearly distinguished from official requirements. Teammate B must review them; any agreed change must update both implementations and the protocol.
 
-**Documentation:** Create `docs/protocol.md` (or the agreed shared type definition plus explanatory protocol documentation). Link to it from the README and this implementation plan.
+**Documentation:** Drafted `docs/protocol.md` and linked it from the boilerplate README and this plan. Update these links or the protocol itself if the shared review selects a different contract.
+
+**Step 1 execution record (2026-12-08):** Created the protocol draft with event schemas, acknowledgements/errors, room/round lifecycle, ownership boundaries, indexed shared-piece requests, spectrum relay, penalty routing, top-out reporting, and integration fixtures. It is not frozen: Teammate B review and approval remain required.
 
 ### Step 2 — Implement and unit-test the server domain classes
 
@@ -218,8 +220,8 @@ References use the PDF's printed section labels and page numbers (`en.subject.pd
 
 These details are not specified precisely enough by the PDF or the work split. Record the team's choice in the protocol or README rather than silently treating a suggestion as a requirement:
 
-- Which minimal dependency and ignore-rule updates are needed to make the present boilerplate's documented workflows usable and secrets safe; baseline commands have not yet been run.
-- Exact Socket.IO event names, payloads, errors, and whether pieces are pushed or requested/indexed.
+- No Step 0 setup issue is currently unresolved; its build/test baseline is recorded above, including coverage below threshold.
+- Proposed Socket.IO event names, payloads, errors, room validation, and indexed piece-request behavior are written in `docs/protocol.md` but require Teammate B's review before implementation.
 - Piece randomization strategy, seed/reset rules, initial orientation, and coordinate convention; the required outcome is shared identical pieces and spawn data, not any specific algorithm such as 7-bag.
 - Deterministic host election order and behavior when a room becomes empty.
 - Solo top-out/game-over behavior and whether disconnect during a running round counts as elimination.

@@ -1,5 +1,7 @@
 # Red Tetris Boilerplate
 
+The repository-wide project overview is in [../README.md](../README.md). This document covers the supplied starter, its commands, and its baseline limitations.
+
 ## Current starter baseline
 
 Run the package commands from this directory (`red_tetris_boilerplate/`). The source layout is:
@@ -8,6 +10,8 @@ Run the package commands from this directory (`red_tetris_boilerplate/`). The so
 - `src/server/index.js` creates the Node HTTP server and attaches Socket.IO.
 - `src/client/index.js` is the browser entry; `webpack.config.js` writes `build/bundle.js`.
 - `test/` contains sample Mocha, React, Redux, and Socket.IO tests.
+
+The proposed client/server event contract is in [docs/protocol.md](../docs/protocol.md). It is a draft pending review by Teammate B; event names and payload choices are implementation proposals, not additional requirements from the official specification.
 
 The package scripts are `npm run srv-dev`, `npm run client-dev`, `npm run srv-dist`, `npm run client-dist`, `npm test`, `npm run coverage`, and `npm run eslint`. The default server address is `http://0.0.0.0:3004`; the development client uses port `8080`. For the production-style build, run `npm run srv-dist` and `npm run client-dist`, then start `node dist/server/main.js` (set `DEBUG=tetris:*` to see logs).
 

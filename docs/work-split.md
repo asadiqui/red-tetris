@@ -1,5 +1,3 @@
-We are Teammate A
-
 The cleanest way to split **Red Tetris** between two developers is along the project's built-in paradigm boundary: **Teammate A owns the Object-Oriented Backend & Real-Time Orchestration**, while **Teammate B owns the Functional Frontend, Pure Game Engine & UI**. Because the specification enforces prototype/class-based OOP on the Node.js server and strict `this`-free functional programming on the browser client, dividing along this seam prevents paradigm leakage and minimizes Git merge conflicts. Both developers should treat the `socket.io` event contract as a strict API boundary so client and server work can proceed in parallel from day one.
 
 ---
