@@ -4,7 +4,7 @@ The cleanest way to split **Red Tetris** between two developers is along the pro
 
 ## Phase 0: Shared Setup & Contract (Do Together First)
 
-Before writing feature code, spend the first session locking down the repository skeleton and the network interface. Pull `red_tetris_boilerplate`, verify the build and coverage scripts, and establish a gitignored `.env` template immediately so credentials or configuration variables are never committed to Git.
+Before writing feature code, spend the first session locking down the repository skeleton and the network interface. The supplied `red_tetris_boilerplate` starter has been integrated into the repository root; verify the build and coverage scripts there and establish a gitignored `.env` template immediately so credentials or configuration variables are never committed to Git.
 
 Next, co-author a single `protocol.md` (or shared TypeScript types file, since TypeScript is permitted) defining every `socket.io` event name and payload shape. Agree upfront on exact schemas for joining a room (`room`, `playerName`), receiving the piece sequence (`pieces` array or batch index), broadcasting board spectrums (an array of 10 column heights), sending penalty lines (`count = clearedLines - 1`), and triggering game lifecycle transitions (`start`, `restart`, `gameOver`, `hostChanged`). Once this contract is frozen, Teammate B can stub incoming socket events in Redux while Teammate A builds the live server.
 
