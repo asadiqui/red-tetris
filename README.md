@@ -1,75 +1,35 @@
 # Red Tetris
 
-Red Tetris is a two-person project to build a browser-based multiplayer Tetris game with JavaScript, Node.js, HTTP, and Socket.IO. The [official specification](en.subject.pdf) defines the requirements, and [docs/work-split.md](docs/work-split.md) records ownership.
+Red Tetris is a two-person, browser-based multiplayer Tetris project. The official specification in en.subject.pdf is authoritative. TypeScript is the chosen source language for both application packages; it compiles to JavaScript for Node.js and modern browsers.
 
-## Project status
+## Current state
 
-The project is not yet a playable game. The client remains a placeholder, and the server currently serves the bundle or falls back to `index.html` and responds to the sample `server/ping` event. The server domain classes are in place, and the shared client/server contract in [docs/protocol.md](docs/protocol.md) is frozen by team agreement. Teammate A's sequenced work is tracked in [docs/teammate-a-implementation-plan.md](docs/teammate-a-implementation-plan.md).
+The project is being restarted from a clean TypeScript package layout. The previous JavaScript application scaffold, tests, build outputs, and installed dependencies have been removed. The client, server, and shared directories currently contain only placeholders; package manifests and implementation will be added in the ordered steps in docs/teammate-a-implementation-plan.md.
 
-## Repository layout
+The frozen client/server event contract remains in docs/protocol.md. It was preserved without changes during the reset.
 
-- `src/server/` — Node HTTP/Socket.IO server and server domain classes.
-- `src/client/` — React/Redux browser entry and client code.
-- `test/` — Mocha unit and integration tests.
-- `package.json`, `package-lock.json`, and root config files — shared app scripts and build/test configuration.
-- `index.html`, `webpack.config.js`, and `build/` — browser entry and SPA bundle output.
-- `params.js` — local server host and port configuration.
-- `docs/` — project protocol, work split, and Teammate A implementation plan.
-- `en.subject.pdf` — authoritative project specification.
+## Architecture
 
-## Setup and development
+- client/ — Teammate B's React and TypeScript browser application, including the pure game engine, state management, and UI.
+- server/ — Teammate A's Node.js and TypeScript server, room orchestration, transport handlers, and server tests.
+- shared/ — TypeScript types for the frozen protocol, maintained jointly and kept consistent with docs/protocol.md.
+- docs/ — official project context, ownership split, frozen protocol, and implementation plan.
+- en.subject.pdf — official project specification.
 
-Install the locked dependencies from the repository root:
+Each application directory will be its own npm package. A root package, if used, will coordinate package installation and scripts; application dependencies belong to their respective packages. The plan's bootstrap step will establish the exact package-manager and build commands before they are documented as usable.
 
-```sh
-npm ci
-```
+## Ownership and constraints
 
-Run the server and client development processes in separate terminals:
+Teammate A owns server-side room and player management, host assignment and migration, lifecycle and winner state, shared piece distribution, spectrum relay, penalty routing, HTTP static serving, and server tests.
 
-```sh
-npm run srv-dev
-npm run client-dev
-```
+Teammate B owns the React client, browser URL routing, pure 10×20 board and piece logic, spectrum calculation, penalty-row application, and interface. Client code must not use this outside custom Error subclasses and must follow the specification's HTML/CSS layout restrictions.
 
-The server defaults to `http://0.0.0.0:3004`; the webpack development client uses port `8080`.
+TypeScript types help both sides share the protocol shape, but they do not replace server-side payload validation. Do not change the frozen event contract without agreement from both teammates.
 
-For production-style builds, run:
+## Start here
 
-```sh
-npm run srv-dist
-npm run client-dist
-node dist/server/main.js
-```
+1. Read en.subject.pdf.
+2. Review docs/work-split.md and the frozen docs/protocol.md.
+3. Follow docs/teammate-a-implementation-plan.md for Teammate A's work.
 
-The client bundle is written to `build/bundle.js`; the server transpilation is written to `dist/`.
-
-## Tests, coverage, and lint
-
-Run from the repository root:
-
-```sh
-npm test
-npm run coverage
-npm run eslint
-```
-
-From the consolidated root, a clean `npm ci` succeeds, all 14 tests pass, and both production-style builds succeed. Coverage across `src/` is 97.37% statements, 71.43% functions, 97.37% lines, and 90.83% branches. The server domain modules have 100% statements, functions, and lines. ESLint exits with no errors and 67 warnings inherited from starter files; the new domain files add no warnings. The compiled server smoke check returned 200 for `/`, `/bundle.js`, and `/red/alice`; `/missing.png` still incorrectly receives the SPA HTML with 200.
-
-The Step 0 starter baseline was also verified before domain tests were added: dependency installation, both production-style builds, the development server, and four starter tests worked. Initial coverage was 66.67% statements, 61.9% functions, 66.67% lines, and 50% branches. The HTTP smoke check confirmed that `/missing.png` incorrectly receives `index.html` with status 200; static asset routing still needs the planned server work. The original dependency installation reported 263 advisories; the legacy dependency tree has been kept close to the starter pending compatibility needs.
-
-## Server domain API
-
-Import the classes by name from `src/server/domain`:
-
-- `new Player({ playerId, playerName, socketId })` validates identity and tracks room, connection, host, active-round, and spectrum state.
-- `new Piece({ roundId, index, type, origin, rotation })` represents an immutable protocol descriptor. It accepts the seven original Tetrimino types and uses the agreed spawn origin `(3, 0)` and rotation `0`. `toJSON()` returns the wire descriptor.
-- `new Game(room)` owns one room's membership, host, lifecycle, winner, and ordered piece descriptors. Its methods manage membership and rounds and append the next descriptor. The `players` and `pieces` getters return defensive array copies.
-
-The domain model does not calculate boards, choose piece types, generate a sequence, or handle Socket.IO requests. Those responsibilities are implemented in later server steps or belong to Teammate B as defined by the frozen protocol.
-
-## Ownership and configuration
-
-Teammate A owns the OOP server, room/lifecycle orchestration, shared piece distribution, spectrum relay, penalty routing, and server tests. Teammate B owns the browser SPA, pure board and piece mechanics, spectrum calculation, penalty-row application, and UI.
-
-`.env` and `.env.*` are ignored; `.env.example` is allowed for a non-secret template. Do not commit credentials, API keys, or real environment values. The `package-lock.json` is tracked to keep dependency installation reproducible.
+The repository reset intentionally removed the old package scripts, so install, build, test, and coverage commands are not available yet. The bootstrap step will add and verify them using the team's declared Node.js and npm versions. The current development environment reports Node.js 26.14.0 and npm 11.21.3; the package requirements will be recorded and tested during bootstrap.

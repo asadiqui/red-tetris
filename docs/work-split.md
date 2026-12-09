@@ -1,21 +1,19 @@
-The cleanest way to split **Red Tetris** between two developers is along the project's built-in paradigm boundary: **Teammate A owns the Object-Oriented Backend & Real-Time Orchestration**, while **Teammate B owns the Functional Frontend, Pure Game Engine & UI**. Because the specification enforces prototype/class-based OOP on the Node.js server and strict `this`-free functional programming on the browser client, dividing along this seam prevents paradigm leakage and minimizes Git merge conflicts. Both developers should treat the `socket.io` event contract as a strict API boundary so client and server work can proceed in parallel from day one.
+The project is split along the client/server responsibility boundary. Teammate A owns the Node.js server and real-time room orchestration. Teammate B owns the React browser client, pure game engine, and interface. The client and server packages use TypeScript, which compiles to JavaScript; server classes must retain prototype-based OOP behavior, while client game logic remains functional and does not use this except in custom Error subclasses. The shared package mirrors the frozen event contract with protocol types maintained jointly.
 
 ---
 
 ## Phase 0: Shared Setup & Contract (Do Together First)
 
-Before writing feature code, spend the first session locking down the repository skeleton and the network interface. The supplied `red_tetris_boilerplate` starter has been integrated into the repository root; verify the build and coverage scripts there and establish a gitignored `.env` template immediately so credentials or configuration variables are never committed to Git.
+The application is being restarted as three packages: client/ for React and TypeScript, server/ for Node.js and TypeScript, and shared/ for protocol types. Each package has its own package manifest. The root package, if used, coordinates package installation and scripts. Keep credentials and environment values out of Git.
 
-Next, co-author a single `protocol.md` (or shared TypeScript types file, since TypeScript is permitted) defining every `socket.io` event name and payload shape. Agree upfront on exact schemas for joining a room (`room`, `playerName`), receiving the piece sequence (`pieces` array or batch index), broadcasting board spectrums (an array of 10 column heights), sending penalty lines (`count = clearedLines - 1`), and triggering game lifecycle transitions (`start`, `restart`, `gameOver`, `hostChanged`). Once this contract is frozen, Teammate B can stub incoming socket events in Redux while Teammate A builds the live server.
-
----
+The event contract is already frozen in docs/protocol.md. Do not rewrite its event names or payloads as part of the setup. Build shared TypeScript types from that document so the client and server use the same compile-time shapes. The server must still validate untrusted network payloads at runtime. Coordinate package linking and build order before either side imports shared types.
 
 ## Mandatory Part Division
 
 | Area | Teammate A (OOP Server & Protocol) | Teammate B (Functional Client & UI) |
 | --- | --- | --- |
 | **Core Paradigm** | Prototypes / ES6 classes (`Player`, `Piece`, `Game`) | Pure functions, zero `this` keyword (except `Error` subclasses) |
-| **Runtime & Stack** | Node.js, HTTP static server, `socket.io` | React (functional components/hooks) or Vue, Redux + async middleware |
+| **Runtime & Stack** | Node.js and TypeScript; HTTP static server; Socket.IO | React and TypeScript; Redux plus asynchronous state handling |
 | **Game Mechanics** | Deterministic piece sequence generator, penalty routing (`n - 1`), win detection | 10×20 grid logic, collision, Tetrimino rotation, frame-delayed locking, soft/hard drop |
 | **Multiplayer & State** | Concurrent rooms, host assignment & migration, mid-game join lock, spectrum relay | URL routing (`/<room>/<player_name>`), local board state, opponent spectrum rendering |
 | **UI & Constraints** | Serves `index.html`, `bundle.js`, static assets | CSS Grid / Flexbox layout (no `<table>`, `<canvas>`, `<svg>`, or jQuery) |
@@ -23,9 +21,9 @@ Next, co-author a single `protocol.md` (or shared TypeScript types file, since T
 
 ### Teammate A: OOP Server, Room Lifecycle & Transport
 
-Teammate A builds the Node.js HTTP server to serve the compiled SPA (`index.html`, `bundle.js`, and assets) alongside the asynchronous `socket.io` event loop. At the domain level, this means implementing at least the `Player`, `Piece`, and `Game` classes using OOP prototypes. `Game` must manage isolated, concurrent rooms, enforce that no new players enter once a match starts, and support both solo play and multiplayer elimination (ending the match when only one survivor remains).
+Teammate A builds the Node.js HTTP server in server/ to serve the compiled SPA (index.html, bundle.js, and assets) alongside the asynchronous Socket.IO event loop. At the domain level, implement at least the Player, Piece, and Game classes using TypeScript classes that compile to prototype-backed JavaScript. Game manages isolated concurrent rooms, prevents new players from entering a running round, supports solo play, and ends multiplayer when one active player remains.
 
-A critical responsibility for Teammate A is deterministic synchronization and resilience. Every player in the same room must receive the exact same sequence of Tetriminos in identical starting positions and coordinates—even if they advance through the queue at different speeds—so `Game` should maintain a shared piece generator (such as a 7-bag queue) that appends pieces on demand. Teammate A must also implement automatic host migration when the current host disconnects so another active player inherits start/restart permissions, relay real-time 10-column spectrum updates across the room, and broadcast `n - 1` indestructible penalty lines to opponents whenever a player clears `n` lines.
+A critical responsibility for Teammate A is deterministic synchronization and resilience. Every player in one room receives the same Tetrimino sequence and spawn coordinates even when they request at different speeds. Game maintains a shared per-round sequence extended on demand. Teammate A also implements host migration, real-time spectrum relay, and routing n - 1 indestructible penalty lines to opponents. Teammate B owns board simulation, spectrum calculation, and penalty-row application.
 
 ### Teammate B: Pure Functional Engine, Redux State & SPA UI
 
@@ -56,4 +54,4 @@ Because bonus features are only evaluated if every mandatory requirement is comp
 2. **Milestone 2 (Live Multiplayer):** Connect the Redux socket middleware to the live `socket.io` server, verifying concurrent rooms, spectrum syncing, and `n - 1` penalty line injection end-to-end.
 
 
-3. **Milestone 3 (Coverage Audit):** Run the boilerplate coverage pipeline across both directories to confirm statements, functions, and lines exceed 70% and branches exceed 50% before merging any bonus branches.
+3. **Milestone 3 (Coverage Audit):** Run the package test and combined coverage commands to confirm statements, functions, and lines exceed 70% and branches exceed 50% before merging any bonus branches.

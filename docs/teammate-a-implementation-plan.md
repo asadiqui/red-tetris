@@ -1,230 +1,227 @@
 # Red Tetris — Teammate A Implementation Plan
 
-This plan covers Teammate A's Node.js server, transport protocol, and room orchestration. It treats `en.subject.pdf` as authoritative for required behavior and `docs/work-split.md` as the ownership and coordination guide. Execution records below track completed steps; Step 2 domain classes and tests have been implemented.
+This plan covers Teammate A's TypeScript server, room orchestration, HTTP/Socket.IO transport, and server tests. The official specification in en.subject.pdf is authoritative. docs/work-split.md defines ownership. docs/protocol.md is frozen and defines the shared wire contract. This plan may choose implementation details only where those sources leave them open; it must not turn an implementation choice into an alleged specification requirement.
 
-## Current repository baseline
+## Reset baseline
 
-At planning time, this checkout contains the official PDF, `docs/work-split.md`, this plan draft, and `red_tetris_boilerplate/`. The starter is a 2016-era React/Redux + Babel/Webpack 1 + Node/Socket.IO 1 scaffold, with `src/server/index.js` as the HTTP/Socket.IO server, `src/server/main.js` as its launcher, `params.js` for host/port, and `webpack.config.js` building `build/bundle.js`. Existing server behavior is only static reads for `/bundle.js` plus an index fallback and a `server/ping` → `pong` socket action; existing client code is an alert placeholder. Sample tests cover a trivial assertion, placeholder React/Redux behavior, and ping/pong. No feature-level Red Tetris behavior is implemented.
+On 2026-12-09, the team chose to restart on main with TypeScript on both sides and a client/server/shared package layout. The prior JavaScript scaffold and its application source, tests, dependency manifests, build output, and installed modules were removed. The root README, documentation, official PDF, and ignore rules were retained. Empty client/, server/, and shared/ directories are tracked with placeholders.
 
-Step 0 has now installed the dependencies and generated a `package-lock.json`. The package scripts are `srv-dev`, `client-dev`, `srv-dist`, `client-dist`, `test`, `coverage`, and `eslint`. The manifest now explicitly declares `debug`, `socket.io-client`, and `react-addons-test-utils`; an unused `glob` import was removed from the placeholder test entry point. `redux-thunk` is pinned to 2.0.1 to match the starter's Redux 3 dependency and avoid the peer mismatch reported by the newest compatible 2.x release. Both root and starter ignore files exclude `.env` and `.env.*`, while allowing `.env.example`; the starter does not ignore lockfiles. See the Step 0 record below for verified commands and results.
+The frozen docs/protocol.md was not edited. The former JavaScript implementation and its passing-test records are historical and no longer describe the current checkout. No application behavior has been implemented in the reset tree.
 
-**Current layout (2026-12-08):** The starter's application files have been moved to the repository root. Run package commands there; server and client source remain together under `src/server/` and `src/client/`, tests are in `test/`, and the root `README.md` is the project guide. The former empty `backend/` directory and nested starter README were removed. After the move, clean `npm ci`, all 14 tests, coverage, lint, both builds, and compiled-server route smoke checks succeeded from the root. The Step 0 record describes the original nested checkout before this consolidation.
+Current intended ownership:
 
-The official spec permits TypeScript, but requires a JavaScript project (latest available JavaScript); use the language and build choices of the provided boilerplate unless there is a documented compatibility issue. The server must use prototype-based OOP and define `Player`, `Piece`, and `Game` classes. The browser's `this`-free functional game engine and UI belong to Teammate B.
+- Teammate A: server/.
+- Teammate B: client/.
+- Both teammates: shared/ protocol types, derived from docs/protocol.md without changing its event contract.
 
-## Scope and boundaries
+The current development environment was verified as Node.js 26.14.0 and npm 11.21.3. The bootstrap step must record the supported runtime and package-manager versions in repository configuration and verify a clean install. Do not claim the new tree builds or tests until those commands exist and have been run.
 
-### Teammate A owns
+## Architecture and boundaries
 
-- Node.js HTTP server and asynchronous Socket.IO event loop.
-- Serving the SPA's `index.html`, `bundle.js`, and static assets over HTTP.
-- Server-side `Player`, `Piece`, and `Game` domain classes using prototypes/classes.
-- Named room membership, isolated concurrent games, host selection/migration, start/restart permissions, and admission lock while a game is running.
-- Solo and multiplayer lifecycle orchestration, including ending a multiplayer game when one player remains.
-- Room-scoped, identical piece sequence and spawn positions/coordinates for all players, even when their piece requests occur at different times.
-- Real-time relay of opponent spectrum updates and `n - 1` indestructible penalty-line events.
-- Server unit tests and the server's contribution to the required coverage thresholds.
+- client/ is a React and TypeScript package owned by B.
+- server/ is a Node.js and TypeScript package owned by A.
+- shared/ is a TypeScript package jointly maintained by A and B for protocol types.
+- Each package has its own package manifest. A root workspace manifest may coordinate installs and scripts; application dependencies remain in the relevant package.
+- docs/protocol.md remains the authoritative event and payload contract. Shared types model it; server runtime validation still checks untrusted socket payloads.
+- TypeScript compiles to standard JavaScript. Server classes must use JavaScript prototype-based OOP at runtime. Client source remains free of this except custom Error subclasses and its game engine remains pure and functional.
+- The server never computes or stores the board, piece rotations/collisions, line clears, penalty-row application, or spectrum. Those are client responsibilities.
 
-### Teammate B owns; Teammate A integrates through the contract
+Teammate A owns the asynchronous Node.js server loop, HTTP serving of the SPA and static files, Player/Piece/Game classes, isolated named rooms, host control and migration, lifecycle and winner state, shared per-round piece sequence, spectrum relay, penalty routing, and server tests. Teammate B owns SPA routing, React UI/state, the pure 10×20 game engine and mechanics, spectrum calculation, and client application of penalty rows.
 
-Teammate B owns URL routing in the SPA, a modern client framework and Redux/asynchronous client state, the browser-side `this`-free pure 10×20 board and piece mechanics, movement/rotation/locking, line clearing, spectrum calculation, penalty-line application/rendering, and the visual UI. B also owns the client constraints: no `<table>`, `<canvas>`, `<svg>`, or DOM manipulation libraries, with grid/flexbox layout. The server may receive client events needed to orchestrate these actions, but the exact event direction and ownership of each state transition must be agreed in the shared protocol before implementation.
-
-### Mandatory versus bonus
-
-The mandatory scope does not include scoring or persistence: the spec explicitly says no data persistence is necessary and says there is no scoring system. The separate bonus track in `docs/work-split.md` assigns Teammate A score validation/storage, a leaderboard API, and room-level mode configuration. Treat those only as optional post-mandatory work; none is needed to pass the mandatory requirements. Do not let bonus work delay mandatory acceptance.
+Do not add persistence, scoring, or bonus modes to mandatory work. The PDF says persistence is unnecessary and there is no scoring system; optional bonus work is deferred until all mandatory requirements are complete.
 
 ## Ordered implementation steps
 
-Steps 0–1 are setup/coordination gates. Step 2 is complete; continue with Steps 3–8 sequentially, implementing and verifying each before moving on. Acceptance tests for Step 2 were added and run; later steps' test criteria remain to be implemented when those steps are reached.
+Complete each step and its acceptance checks before starting the next. For every implementation step: inspect the relevant package and docs, explain scope, make only that step's changes, add or update tests, run the relevant checks, fix regressions, update docs, and record actual results.
 
-### Step 0 — Baseline the existing project boilerplate
+### Step 0 — Bootstrap the TypeScript packages and quality pipeline
 
-**Why / dependency:** The spec points to the boilerplate for the server runner, browser bundle build, and test/coverage pipeline. It is present here, so its actual source layout and commands can be established now; this first step confirms a working baseline before feature changes.
+**Why / dependency:** The reset intentionally removed the old Babel/Webpack/Mocha package setup. Every implementation step depends on a reproducible TypeScript build and test workflow. The project uses separate client, server, and shared packages.
 
-**Work:** Use the already-present `red_tetris_boilerplate`; inspect its README, scripts, dependencies, server setup, static serving/build paths, and sample tests. Preserve useful working setup. Verify whether declared dependencies support those imports and whether the documented build/test commands work; resolve only necessary compatibility/dependency issues and record them. Correct ignore rules so `.env` and secrets cannot be committed (while avoiding an overly broad lockfile ignore if the team intends to track a lockfile). Record actual commands and paths for later steps. Keep the provided server scaffold where possible, but expect to extend its route handling: it currently sends `index.html` for every non-`/bundle.js` request and does not serve arbitrary static assets or distinguish asset 404s from SPA routes.
+**Work:**
 
-**Acceptance / verification:** A clean checkout can install the agreed dependencies, start the baseline server, build the SPA bundle, and run the supplied tests/coverage command. Confirm `.env` and secrets are ignored. Record baseline failures before feature changes; do not claim the scaffold or its tests work until actually run. Verify the expected paths (`index.html`, `build/bundle.js`, and any added static assets) against the real build output.
+- Create the package manifests for client, server, and shared, and only the minimal root package configuration needed to coordinate them.
+- Choose the package-linking/build order for shared types, the server TypeScript execution/build method, and the client build integration with B. Prefer a small supported toolchain over a framework migration beyond the chosen architecture.
+- Record supported Node.js/npm versions, enforce them through package metadata and a version file or equivalent, and create tracked lockfile(s). Use the currently verified Node 26/npm 11 environment as the starting point, but verify the selected versions against all chosen tools.
+- Add package scripts for clean install, typecheck, development, production build, tests, and coverage. Keep client implementation owned by B.
+- Preserve ignore rules for .env and secrets, generated dependencies, builds, and coverage. Do not ignore lockfiles.
+- Create the minimum server package entry point and test harness needed to prove the pipeline; do not add game features in this step.
 
-**Dependencies / risks:** The boilerplate is dated and npm reports substantial advisories in its dependency tree. Avoid a wholesale framework/toolchain migration unless the starter cannot satisfy the authoritative spec; evaluate compatibility before changing versions. Do not assume its sample tests or static server behavior are sufficient for the required product. Baseline coverage is below the specification's statement/function/line thresholds.
+**Acceptance / verification:**
 
-**Documentation:** The root README records verified setup, run, build, test, and coverage commands. Keep secrets out of tracked files.
+- A clean checkout installs with the documented Node.js/npm versions.
+- TypeScript typechecks the server and shared packages; the client package has a compatible React/TypeScript build path that B can use.
+- The server package builds and starts a minimal Node HTTP/Socket.IO process; its test command and coverage command run successfully.
+- Lockfiles are tracked, .env and .env.* are ignored, and .env.example remains allowed.
+- README commands and output paths match actual scripts and build results.
 
-**Step 0 execution record (2026-12-08):** Before repository consolidation, `npm ci` succeeded from `package-lock.json`; `npm run srv-dist`, `npm run client-dist`, and `npm run eslint` exited successfully (ESLint reported warnings but no errors). `npm test` passed 4 tests. `npm run coverage` passed those tests and reported 66.67% statements, 61.9% functions, 66.67% lines, and 50% branches, so the starter did not yet meet the required thresholds. The development server started; HTTP smoke checks returned 200 for `/`, `/bundle.js`, and `/room/player`, but also returned the SPA HTML with 200 for `/missing.png`. Test and coverage commands needed the approved local-server/home-directory permissions in this managed workspace. Npm reported 263 advisories (18 low, 74 moderate, 143 high, 28 critical); no broad dependency upgrade was attempted. Package commands now run from the repository root.
+**Risks / documentation:** Avoid declaring scripts before verifying them. Document exact install, dev, build, test, and coverage commands in the root README. Record any environment-specific test permission needs. Do not perform application behavior work before this baseline passes.
 
-### Step 1 — Agree and document the client/server protocol
+### Step 1 — Add shared TypeScript protocol types
 
-**Why / dependency:** The spec requires clearly defined shared responsibilities and a network protocol (V.2.2). The work split calls for a jointly authored `docs/protocol.md` (or shared TypeScript types). Teammate B's client and Teammate A's server need the same contract before parallel feature work.
+**Why / dependency:** A and B need compile-time agreement on the frozen socket contract before implementing parallel server/client handlers. The protocol is already frozen, so this step creates types from the existing document rather than reopening it.
 
-**Work:** The frozen contract in [`docs/protocol.md`](protocol.md) defines event names, direction, payloads, room targeting, acknowledgements/errors, URL values, piece type/spawn transform and batch indexing, `n` to `n - 1` penalties, and client/server ownership for joining/leaving, lifecycle, spectrum, and top-out.
+**Work:**
 
-**Acceptance / verification:** Both developers have reviewed and agreed on event names, payload fixtures, validation, and lifecycle behavior. Examples cover solo play, multiplayer, different piece-request timings, one and multiple cleared lines, host departure, room isolation, and rejected late joins. The contract is frozen and is the source of truth for dependent implementation.
+- Add types in shared/ for the command names, exact command payloads, acknowledgement success/error envelopes, server notifications, player/piece/spectrum summaries, and game phases/reasons described in docs/protocol.md.
+- Keep room and player identity server-associated after join; types must not encourage clients to supply arbitrary room/player identity on later commands.
+- Add type fixtures/examples for the documented solo, multiplayer, timing, penalties, host departure, isolation, and late-join cases.
+- Share the exported type entry point with server and client packages. Coordinate the client import boundary with B.
+- Keep runtime validation in server handlers; TypeScript types are erased and cannot validate incoming network data.
 
-**Dependencies / risks:** The official PDF and work split leave wire details open; the frozen protocol records the teammates' agreed choices without presenting them as official PDF requirements. Any future contract change requires both teammates' agreement and updates to the protocol and both implementations.
+**Acceptance / tests:** The shared package builds/typechecks. Server and client stubs can import the same event and payload types. Fixtures compile, and negative compile fixtures or equivalent checks reject missing fields and invalid event payload shapes. No event name or payload in docs/protocol.md changes.
 
-**Documentation:** Created `docs/protocol.md` and linked it from the root README and this plan.
+**Dependencies / risks:** Types can drift from the document if handwritten independently; review each exported type against the corresponding protocol section. Do not add an event solely because a type would be convenient.
 
-**Step 1 execution record (2026-12-08):** Created the protocol with event schemas, acknowledgements/errors, room/round lifecycle, ownership boundaries, batched shared-piece requests, spectrum relay, penalty routing, top-out reporting, and integration fixtures. Both teammates agreed and froze it before Step 2.
+**Documentation:** Add package entry-point and type-check commands to the README. Link the shared type definitions to the relevant protocol sections.
 
 ### Step 2 — Implement and unit-test the server domain classes
 
-**Why / dependency:** The spec requires server-side OOP using prototypes and, at minimum, `Player`, `Piece`, and `Game` classes (IV). This creates the units used by room and transport orchestration.
+**Why / dependency:** The specification requires prototype-based server OOP and at least Player, Piece, and Game classes (PDF IV). These classes support membership and lifecycle orchestration.
 
-**Work:** Implement the smallest classes that represent a connected player and their room identity/status, a piece descriptor suitable for the shared sequence and agreed spawn coordinates, and one room/game's membership, host, lifecycle, and piece sequence state. Keep client board transforms and gameplay calculations out of these classes; those belong to Teammate B. Avoid adding persistence or a generic game framework.
+**Work:**
 
-**Acceptance / tests:** Unit tests show instances/prototypes for all three required classes; one `Game` keeps its state separate from another; player membership and host reference are consistent; piece descriptors preserve the frozen type and spawn data. Test empty/invalid identifiers, duplicate membership, idempotent removal/elimination, invalid round transitions, and sequence-index validation.
+- Implement the minimum Player state and room/connection/host/elimination status.
+- Implement a Piece descriptor containing the agreed type, round/index, origin (3, 0), and rotation 0. Do not implement shape, rotation, collision, or board logic.
+- Implement Game membership, host reference, phase, round ID, winner, and per-round sequence state.
+- Keep domain logic independent of Socket.IO and HTTP. Avoid persistence and a generic game framework.
 
-**Dependencies / risks:** Exact constructors and representation depend on Step 1. The PDF requires original Tetrimino shapes and rotations, but those game mechanics are assigned to B; the server's `Piece` representation must interoperate with B without duplicating rotation/collision logic.
+**Acceptance / tests:** Verify prototype-backed instances, identifier validation, duplicate membership rules, isolated state across two games, first host assignment, defensive member views, join order, allowed lifecycle transitions, restart reset behavior, winner validity, and piece descriptor serialization/validation. Test empty and invalid identifiers and documented error codes.
 
-**Documentation:** Documented class responsibilities and exported entry points in the root README's Server domain API section.
+**Dependencies / risks:** Follow the exact descriptor and state rules in the frozen protocol. TypeScript class syntax must compile to normal prototype-backed JavaScript classes.
 
-**Step 2 execution record (2026-12-08):** Added `Player`, `Piece`, and `Game` under `src/server/domain/`, with a named-export barrel and shared validation/error helpers. Added ten domain unit tests. The full suite passes all 14 tests. Coverage is 97.37% statements, 71.43% functions, 97.37% lines, and 90.83% branches across `src`; all domain modules have 100% statements/functions/lines. `npm run srv-dist` transpiles the new modules. ESLint exits with zero errors and 67 existing starter warnings; the domain files add no warnings. The agreed protocol is frozen and the domain model uses its lifecycle and piece descriptor conventions. Piece type randomization, batch retrieval, and Socket.IO integration remain for later steps.
+**Documentation:** Document the server domain exports and responsibilities in the root README or server package README.
 
 ### Step 3 — Add room membership, host assignment, and host migration
 
-**Why / dependency:** Game management requires URL-addressed rooms, first-join host assignment, migration when the host leaves, concurrent games, and an admission lock during a started match (V.2.1). This builds on Step 2 and the join/leave contract from Step 1.
+**Why / dependency:** The spec requires URL-addressed rooms, first-join host assignment, host migration, concurrent rooms, and a lock while a game is running (V.2.1).
 
-**Work:** Map each accepted join to exactly one named room and player identity. Make the first player host. On host departure, elect the earliest-joined remaining connected player and broadcast the new host identity/permissions. Reject joins to a room while its match is running, but allow joins in `over`. Keep membership and broadcasts isolated across rooms. A disconnect removes the player and counts as elimination during a running round.
+**Work:**
 
-**Acceptance / tests:** Cover first join, subsequent join, two concurrent rooms with identical player names, leave by host and non-host, migration with multiple survivors, removal of the last player, and attempted join during a running match. Verify room A never receives room B's membership or host event. Verify only the current host can invoke host-only operations.
+- Map each accepted socket join to one named Game and server-assigned player identity.
+- Assign the first connected player as host. On host departure, elect the earliest-joined remaining connected player.
+- Reject joins during running; admit joins in waiting or over according to the frozen protocol.
+- Keep socket membership maps and broadcasts room-scoped. Remove disconnected players and migrate host.
+- Enforce host-only permissions on the server.
 
-**Dependencies / risks:** The election policy, empty-room deletion, join window, and disconnect behavior are already frozen in `docs/protocol.md`; implement that contract consistently. Host permission checks must be applied server-side, not only hidden in the client UI.
+**Acceptance / tests:** Cover first and later join, same display name in separate rooms, host and non-host leave, multiple-survivor migration, last-player room cleanup, running-room admission rejection, join during over, one socket attempting cross-room membership, duplicate joins, and unauthorized host actions. Assert no cross-room membership/host event leakage.
 
-**Documentation:** Keep behavior aligned with the frozen membership, rejection, and `room:hostChanged` semantics in `docs/protocol.md`; update that contract only if both teammates agree to a change.
+**Dependencies / risks:** Follow frozen case/trim validation, duplicate-name, empty-room deletion, join-window, and disconnect behavior. Do not trust client-provided identity after join.
+
+**Documentation:** Record the tested behavior and package test command; keep docs/protocol.md unchanged.
 
 ### Step 4 — Implement game lifecycle, admission lock, and elimination
 
-**Why / dependency:** A game can run solo or multiplayer, host controls start/restart, no player may join once started until the next round, and multiplayer ends at one remaining player (V.2.1; V.1). This builds on rooms and host ownership from Step 3.
+**Why / dependency:** Solo and multiplayer rounds, host controls, join locks, elimination, and last-survivor winner selection are required (V.1 and V.2.1).
 
-**Work:** Implement the frozen `waiting`, `running`, and `over` lifecycle. Accept start only from the current host in `waiting`, lock joins during `running`, and accept restart only from the current host in `over`; restart begins a new round with connected room members. Handle `player:topOut` once per player/round, and process disconnects as removal and elimination. End with the last active player as winner, with no winner when no active players remain, and use `solo_top_out` when the sole player tops out.
+**Work:**
 
-**Acceptance / tests:** Cover host start, non-host start rejection, start with one player and several players, duplicate start, late join rejection while running, joins while over, restart by current host, restart rejection by non-host, repeated top-out, disconnect during a game, elimination until one survivor, no-active-player game-over, solo top-out, and exactly one `game:over` per round. Confirm restart creates a new round ID and resets round state.
+- Implement waiting, running, and over transitions.
+- Accept start only from the current host in waiting; accept restart only from the current host in over.
+- Generate a fresh opaque round ID and reset round-scoped player/sequence state on each start or restart. Restart uses currently connected room members, including players admitted while over.
+- Handle player:topOut idempotently for the current round. Treat disconnect as elimination during a running round.
+- End a multiplayer round when one active player remains; use no_active_players when none remain. Apply the frozen solo_top_out behavior for the single-player case.
+- Broadcast game:started, game:restarted, player:eliminated, and exactly one game:over with the frozen payloads.
 
-**Dependencies / risks:** Restart roster behavior, disconnect-as-elimination, solo top-out, and game-over reasons are agreed in the frozen protocol. Do not change the spec's multiplayer last-survivor condition.
+**Acceptance / tests:** Test solo and multiplayer start, non-host/duplicate start rejection, running join rejection, join while over, host-only restart, fresh round IDs, reset active/spectrum/sequence state, repeated top-out, stale-round top-out rejection, disconnect elimination, one-survivor winner, no-active-player result, solo top-out, and exactly one game:over per round.
 
-**Documentation:** Keep lifecycle state transitions and event conditions aligned with `docs/protocol.md` and the root README.
+**Dependencies / risks:** Use the frozen rules for roster, disconnect, winner reason, and solo top-out. Keep room membership after a top-out so eliminated players can spectate until game:over.
+
+**Documentation:** Keep README lifecycle descriptions aligned with the tested state transitions and event names.
 
 ### Step 5 — Provide one room-scoped deterministic piece sequence
 
-**Why / dependency:** Every player in the same game must receive the same pieces in the same positions and coordinates even at different times (V.2.2); the work split assigns deterministic sequence generation to A. This relies on the piece descriptor from Step 2 and protocol from Step 1.
+**Why / dependency:** All players in a room must receive the same pieces at the same positions and coordinates even when requests occur at different times (V.2.2).
 
-**Work:** Maintain one shared sequence per `Game` round, not a separately advanced queue per player. Implement the frozen `piece:request` batch API (`roundId`, `fromIndex`, `count`); extend and cache descriptors so any request for an index returns the same piece regardless of player timing. Use the agreed descriptor shape, `(3, 0)` origin, and rotation `0`. Keep a fresh sequence for each new round. Do not mandate a particular randomizer (including 7-bag): the spec gives no distribution algorithm.
+**Work:**
 
-**Acceptance / tests:** With two or more players requesting at different times and in different orders, the same sequence positions resolve to identical piece types and spawn data. Requests do not advance another player's independent cursor or cause sequence divergence. Verify concurrent rooms have independent sequences and restart behavior matches the agreed contract. Include enough sequential requests to exercise sequence extension.
+- Generate and cache one sequence per Game round; do not maintain a queue cursor per player.
+- Implement piece:request with roundId, fromIndex, and count exactly as specified by the frozen protocol.
+- Extend the sequence as needed and return identical cached descriptors for repeated indices.
+- Start a fresh sequence on each round. Choose a minimal randomizer; the PDF does not require a 7-bag or cross-round seed.
 
-**Dependencies / risks:** The frozen protocol defines descriptor shape, spawn transform, batch size, indexing, and same-round stability. Randomizer strategy and cross-round seed/repeat behavior remain unspecified; choose a minimal sequence generator without promising cross-round reproducibility.
+**Acceptance / tests:** Cover requests from multiple players at different times and orders, partial/overlapping batches, sequence extension, invalid counts/indices/rounds, sequence reset on restart, and isolation between rooms. Assert identical descriptors by index.
 
-**Documentation:** Keep implementation aligned with the frozen sequence contract in `docs/protocol.md`; update it only by mutual agreement.
+**Dependencies / risks:** No board or random shape mechanics belong on the server. Do not impose cross-round deterministic seeding absent a shared decision.
 
-### Step 6 — Relay spectrum updates and route penalty lines
+**Documentation:** Explain the sequence service entry point and verified request examples; do not alter docs/protocol.md.
 
-**Why / dependency:** Players must see opponent names and a real-time spectrum with 10 column heights (V.1); the server handles spectrum updates (V.2.2). A line clear causes opponents to receive `n - 1` indestructible lines at the bottom (V.1). Work split assigns spectrum relay and penalty routing to A. This depends on the event contract and room membership/lifecycle.
+### Step 6 — Relay spectra and route penalty lines
 
-**Work:** Receive a player's computed spectrum and relay it to the other players in that same room with its player identity. Validate the agreed representation as exactly 10 column heights; the server relays rather than implementing B's spectrum calculation. On an accepted line-clear event with `n` cleared lines, broadcast `n - 1` indestructible penalty lines to room opponents, excluding the sender. Keep the penalty message distinct from applying/inserting lines, which is client game-engine work.
+**Why / dependency:** The client displays a real-time 10-column opponent spectrum and sends line-clear events; the server relays spectra and routes n minus 1 indestructible lines to opponents (V.1 and V.2.2).
 
-**Acceptance / tests:** Verify updates are relayed to room peers, not echoed to the sender, and never leak across rooms. Test exactly ten integer heights from 0–20 and increasing per-round spectrum sequence numbers; stale updates are ignored. Verify 1 cleared line produces 0 penalty lines, 2 produces 1, and each valid count through 4 produces `n - 1`; invalid counts are rejected. Only active opponents receive a penalty, the sender receives none, and duplicate clear event IDs do not broadcast twice.
+**Work:**
 
-**Dependencies / risks:** “Real-time” gives no numeric latency budget. The frozen protocol defines spectrum values and ordering, line-count bounds, event deduplication, sender exclusion, and client authority for line-clear claims. Ensure client work owns the 10×20 board, height calculation, and actual insertion/rendering of indestructible rows.
+- Validate a spectrum as exactly ten integer heights from 0 through 20, with increasing per-player/per-round sequence numbers.
+- Relay accepted spectrum updates to other room members, excluding the sender. Ignore stale sequence numbers and reset sequence state on each round.
+- Validate line-clear event IDs, counts, round identity, and active sender. Compute max(0, n - 1); a one-line clear emits no penalty event.
+- Send penalty:received only to active opponents, never the sender or eliminated players. Deduplicate repeated clear IDs. The client owns row insertion.
 
-**Documentation:** Keep implementation aligned with payload examples and routing semantics in `docs/protocol.md`; the client applies penalty rows.
+**Acceptance / tests:** Cover valid and malformed spectra, stale and newer sequences, sender exclusion, room isolation, round resets, line counts 1–4, zero-penalty behavior, opponent targeting, eliminated recipients, stale rounds, invalid senders, and duplicate event IDs.
+
+**Dependencies / risks:** The server accepts the client-reported line-clear/top-out facts according to the frozen protocol; it does not reproduce board state to adjudicate them. Do not calculate the spectrum or insert rows server-side.
+
+**Documentation:** Document only tested server relay behavior and link to the protocol payload sections.
 
 ### Step 7 — Connect Socket.IO to HTTP and serve the SPA
 
-**Why / dependency:** The Node.js server must run an asynchronous Socket.IO loop and serve `index.html`, `bundle.js`, and static assets over HTTP (V.2.2). The SPA loads one HTML entry point and communicates over Socket.IO (V.2.3). This integrates the earlier server modules and the starter setup established in Step 0.
+**Why / dependency:** The server must run an asynchronous Socket.IO event loop and serve index.html, bundle.js, and static assets over HTTP (V.2.2–V.2.3).
 
-**Work:** Extend the existing HTTP server in `src/server/`. Serve the built SPA entry and assets from the verified root `build/` output directory. Preserve SPA route handling so `/<room>/<player_name>` can load the same client entry on direct navigation/refresh while the client router parses those values. Register transport handlers that validate inputs and delegate to the domain/game services. Keep transport concerns separate from board mechanics.
+**Work:**
 
-**Acceptance / tests:** Start the server and fetch the root/SPA route and a nested room/player route; verify both return the entry HTML and referenced bundle/assets resolve. Verify Socket.IO connects and can join/receive events per the protocol. Verify unknown static paths and malformed socket payloads follow documented error behavior. Run two rooms simultaneously in a local integration test.
+- Serve the built client entry and assets from the output path agreed with B.
+- Return the SPA entry for root and valid nested room/player routes so direct navigation and refresh work.
+- Serve real static assets with correct content types; return a genuine 404 for missing assets instead of the SPA HTML.
+- Register socket handlers that validate untrusted payloads and delegate to domain/services. Keep HTTP, transport, and domain responsibilities separate.
+- Start and stop HTTP and Socket.IO cleanly; use the package's documented host/port configuration without committing secrets.
 
-**Dependencies / risks:** The client bundle is written to root `build/bundle.js`; SPA fallback and other static asset handling still need implementation. Do not serve development files or secrets accidentally; use the build's intended static output. Directly loading nested SPA routes must not be mistaken for a missing server page, and missing static assets must not silently receive the SPA HTML.
+**Acceptance / tests:** Fetch root and nested room/player routes and verify the HTML references a real built bundle. Fetch bundle and an added static asset successfully; verify an unknown asset returns 404. Exercise Socket.IO connect/join/leave/lifecycle with two isolated rooms. Check malformed commands receive the frozen error envelope and do not mutate or broadcast state. Verify the server starts/stops without hanging handles.
 
-**Documentation:** Update README with server start/build commands, required environment configuration, served paths, and the documented client route format. Keep `.env` gitignored.
+**Dependencies / risks:** Coordinate the exact client output directory with B. Do not serve source maps, environment files, dependency directories, or secrets unintentionally.
 
-### Step 8 — Complete server integration, failure-path, and coverage verification
+**Documentation:** Update root README with package commands, supported runtime, served paths, and route format after verifying them.
 
-**Why / dependency:** The PDF requires at least 70% statements, functions, and lines, and at least 50% branches (IV; V.2.5). Work split makes the server test suite A's responsibility. This gate follows all mandatory server behavior.
+### Step 8 — Complete integration and coverage verification
 
-**Work:** Run the root package's verified test and coverage scripts. Add/fix server unit and integration tests for the paths above; test reconnect/disconnect, duplicate or out-of-order lifecycle events, unauthorized host actions, malformed events, absent rooms, duplicate player identity handling, and room isolation. Review any uncovered branch that represents a required behavior. Run the client/server protocol scenarios with B and fix contract mismatches.
+**Why / dependency:** The PDF requires at least 70% statement, function, and line coverage and 50% branch coverage (IV and V.2.5). The work split assigns server tests to A and client tests to B.
 
-**Acceptance / verification:** The full project test command succeeds. Server and overall required metrics meet or exceed 70% statements/functions/lines and 50% branches. A two-room multiplayer scenario verifies shared pieces, host migration, admission lock, spectrum relay, penalties, and last-survivor game-over. Solo start and restart are also exercised. Record actual command output/metrics rather than claiming unrun results.
+**Work:**
 
-**Dependencies / risks:** Coverage thresholds apply to the project per official spec; coordinate with B so combined coverage is measured by the expected pipeline and neither side assumes the other's results. Avoid weakening thresholds or excluding required code just to improve percentages.
+- Run clean install, typecheck, builds, server/client tests, and the combined project coverage report.
+- Add/fix server unit and integration tests for transport failures, malformed payloads, absent membership/room, repeated requests, stale rounds, unauthorized host actions, disconnects, duplicate identities, and room isolation.
+- Exercise a two-room multiplayer fixture spanning membership, shared pieces, host migration, admission lock, spectra, penalties, elimination, and game-over. Exercise solo start/top-out/restart.
+- Coordinate contract-level integration tests with B. Fix implementation mismatches without editing the frozen protocol unless both teammates agree to a change.
+- Review uncovered branches that represent required behavior; do not exclude required code or weaken thresholds to inflate coverage.
 
-**Documentation:** Record reproducible test/coverage commands and results in project documentation or CI output. Keep the protocol synchronized with the tested behavior.
+**Acceptance / verification:** All documented install/typecheck/build/test commands pass from a clean checkout on the declared runtime. The combined project report meets the required thresholds. Record actual commands and metrics. No mandatory protocol scenario remains untested.
 
-## Optional Teammate A bonus track
+**Dependencies / risks:** Client/server package scripts may produce separate coverage reports; the project must also report a combined result that represents all application source. Keep the root README and this plan accurate.
 
-Only start these steps after the mandatory game is complete, functional, and passing the required coverage gate. The PDF says bonuses are evaluated only after mandatory requirements are complete (VI, p. 11). These tasks come from the Teammate A bonus assignment in `docs/work-split.md`; they are not mandatory spec requirements. Do not add scoring or persistence to the mandatory implementation.
-
-### Bonus A1 — Agree score and mode contracts
-
-**Dependencies:** Step 8 must be complete. Coordinate score ownership/calculation inputs and client display with B before implementing any bonus API.
-
-**Work:** Document the score formula and validation rules, persistence lifetime and storage choice, leaderboard query/order/tie behavior, allowed room-level mode fields and defaults, and how configured modes are delivered to clients at round start. Choose only the minimum required score and mode semantics; the PDF gives examples of scoring, persistence, invisible pieces, and increased gravity but specifies no formulas or configuration schema (VI, p. 11).
-
-**Acceptance / tests:** A shared bonus protocol describes valid and invalid score submissions, leaderboard responses, mode configuration, and the round-start payload; both teammates approve fixtures before work begins. Reject ambiguous or unsupported values according to the documented rules.
-
-**Documentation:** Add the approved bonus API and data contract to `docs/protocol.md` and explain that this is post-mandatory bonus scope.
-
-### Bonus A2 — Validate and persist scores; expose leaderboard
-
-**Dependencies:** Bonus A1; mandatory room/player identity and game-over lifecycle from Steps 2–4.
-
-**Work:** Implement server-side score validation and persistence using the storage selected in A1, plus the agreed HTTP or Socket.IO endpoint(s) for leaderboard reads. Do not trust client-supplied identity or arbitrary score values; bind a result to the server's room/player lifecycle and apply only the agreed validation. Keep storage access limited to the bonus requirement.
-
-**Acceptance / tests:** Unit and integration tests cover accepted score writes, invalid/missing/negative or otherwise disallowed values, duplicate submissions/retries, persistence across server restart if the agreed storage promises it, empty leaderboard, ordering/ties/limits, and endpoint errors. Verify records for one player/room do not leak into another query unless the agreed leaderboard is global.
-
-**Documentation:** Document storage setup (without committing credentials), any schema/migration command, endpoint payloads, and verified local run/test steps.
-
-### Bonus A3 — Configure room modes and publish at round start
-
-**Dependencies:** Bonus A1 and mandatory host/lifecycle controls from Steps 3–4.
-
-**Work:** Add only the agreed room-level mode settings. Enforce host permission and validate settings server-side; snapshot the selected configuration when a round starts and include it in the start event so clients use the same values for that round. Do not implement client visual/gravity effects; those remain B's bonus responsibility.
-
-**Acceptance / tests:** Test defaults, valid setting changes, rejected invalid/unauthorized changes, isolation across concurrent rooms, identical mode payloads to all clients at start, and defined behavior for changes attempted during a running round. Confirm restart follows the agreed persistence/reset semantics for the mode.
-
-**Documentation:** Update `docs/protocol.md` with mode fields and start-event behavior, plus README bonus setup instructions if storage or configuration adds any.
-
-## Cross-step integration contract with Teammate B
-
-The frozen `docs/protocol.md` defines these boundaries:
-
-1. The browser URL supplies room and player name; the server associates the Socket.IO connection with that room/player.
-2. Server room/game state owns membership, host permission, lifecycle, elimination count, and shared piece ordering. Client pure functions own board representation, movement, rotations, line clearing, spectrum calculation, and rendering/application of penalties.
-3. Piece descriptors include enough agreed data for all clients to start each piece identically. Clients may consume the sequence at different wall-clock times without changing the room sequence.
-4. Server events are room-scoped; player-originated events carry enough identity/context for the server to associate them with the authenticated socket membership rather than trusting an arbitrary room/player field. Reject invalid requests using the frozen acknowledgement/error contract.
-5. The frozen protocol defines `player:topOut`/`player:eliminated` and `game:linesCleared`, including validation, deduplication, and server lifecycle/winner handling. The PDF and work split establish the broad ownership boundary; the event and authority details are agreed team decisions.
+**Documentation:** Record verified commands and final coverage in the README or CI output. Update this plan's execution log only after each check is actually run.
 
 ## Requirement traceability
 
-References use the PDF's printed section labels and page numbers (`en.subject.pdf`). The work-split references are its named sections/headings.
-
-| Requirement or assignment | Source | Planned coverage |
+| Requirement | Official source | Teammate A coverage |
 |---|---|---|
-| Full-stack JavaScript; latest available JS; TypeScript permitted | PDF IV, p. 5 | Steps 0–2; use the starter-compatible JS/TS toolchain and avoid adding a second stack. |
-| Server uses prototype-based OOP; at least `Player`, `Piece`, `Game` | PDF IV, p. 5; work split “Core Paradigm” | Step 2 and class acceptance tests. |
-| Networked client/server; HTTP and Socket.IO; asynchronous server loop | PDF V.2, p. 7 and V.2.2, p. 8 | Steps 1 and 7. |
-| Clearly defined client/server responsibilities and network protocol | PDF V.2.2, p. 8; work split Phase 0 | Step 1 and integration contract. |
-| Serve `index.html`, `bundle.js`, static assets | PDF V.2.2, p. 8 | Step 7. |
-| URL room and player name; first player is host | PDF V.2.1, p. 8 | Steps 1 and 3; SPA parsing is B-owned. |
-| Host start/restart control and host migration after leave | PDF V.2.1, p. 8; work split Teammate A assignment | Steps 3–4. |
-| No joins after start until next round | PDF V.2.1, p. 8; work split Teammate A assignment | Steps 3–4. |
-| One-player game; multiplayer last remaining player wins | PDF V.1, p. 7 and V.2.1, p. 8 | Step 4; solo top-out ambiguity recorded. |
-| Multiple concurrent games | PDF V.2.1, p. 8; work split Teammate A assignment | Steps 2–3, 5–7 and integration tests. |
-| Each player gets same pieces in same positions/coordinates, even at different times | PDF V.2, p. 7; work split Teammate A assignment | Steps 1, 2, 5. |
-| Server handles game/player management and piece distribution | PDF V.2, p. 7 | Steps 2–5. |
-| 10-column spectrum, names visible, real-time updates | PDF V.1, p. 7; server handles spectrum updates PDF V.2, p. 7 | Step 6 server relay; names/display and spectrum calculation remain B-owned. |
-| Clearing n lines sends n−1 indestructible penalty lines to opponents | PDF V.1, p. 7; work split Teammate A assignment | Step 6 routes exact count; B applies rows. |
-| No scoring system; no persistence required | PDF V.1, p. 7 and V.2, p. 7 | Mandatory scope exclusions; optional bonus is separate. |
-| Coverage ≥70% statements/functions/lines and ≥50% branches | PDF IV, p. 5 and V.2.5, p. 10; work split quality gate | Step 8. |
-| Do not commit credentials/environment variables; `.env` gitignored | PDF V.2.5, p. 10; work split Phase 0 | Step 0 and README documentation. |
-| Teammate A bonus: score validation/persistence, leaderboard API, room mode configuration | work split “Bonus Part Division”; PDF VI, p. 11 says examples include scoring/persisting scores/modes and bonuses only after mandatory | Bonus A1–A3; optional post-Step-8 track with explicit contract, validation, persistence, API, mode propagation, and tests. |
+| Full-stack JavaScript, latest version; TypeScript permitted | PDF IV, p. 5 | Step 0 compiler/runtime target; all server source TypeScript compiling to JavaScript |
+| Prototype-based server OOP; Player, Piece, Game | PDF IV, p. 5 | Step 2 and prototype/runtime tests |
+| Browser client/server using HTTP and Socket.IO; asynchronous server | PDF V.2, pp. 7–8 | Steps 0 and 7 |
+| Clear responsibilities and agreed network protocol | PDF V.2.2, p. 8; work split Phase 0 | Step 1 types derived from frozen protocol; Steps 3–7 |
+| Serve index, bundle, and static assets | PDF V.2.2, p. 8 | Step 7 |
+| URL room/player identity, host, migration, and no mid-round joins | PDF V.2.1, p. 8 | Steps 1, 3, and 4; client URL parsing is B-owned |
+| Solo play; multiplayer last-survivor win; concurrent games | PDF V.1, p. 7 and V.2.1, p. 8 | Steps 2–4 and 8 |
+| Same pieces and spawn coordinates for all players | PDF V.2, p. 7 | Steps 1, 2, and 5 |
+| Server player/game management and piece distribution | PDF V.2, p. 7 | Steps 2–5 |
+| Ten-column spectrum relay; spectrum calculation | PDF V.1, p. 7 and V.2.2, p. 8 | Step 6 relay by A; calculation/rendering by B |
+| n cleared lines cause n minus 1 penalty rows to opponents | PDF V.1, p. 7 | Step 6 routes count; B inserts rows |
+| No required scoring or persistence | PDF V.1–V.2, pp. 7–8 | Explicitly excluded from mandatory steps |
+| Coverage thresholds | PDF IV, p. 5 and V.2.5, p. 10 | Steps 0 and 8; overall project gate |
+| No committed credentials or environment secrets | PDF V.2.5, p. 10 | Step 0 and root .gitignore |
+| A's optional score/persistence/leaderboard/mode assignment | Work split Bonus Part Division; PDF VI, p. 11 | Deferred until every mandatory step is complete |
 
-## Unresolved decisions to settle before implementation
+## Decisions deliberately left open
 
-These details remain open after the mandatory protocol decisions and should not be guessed as additional PDF requirements:
-
-- No Step 0 setup issue is currently unresolved. The original starter coverage baseline was below the official thresholds; after Step 2, the current full-suite coverage exceeds them.
-- The mandatory event names, payloads, room lifecycle, batch piece-request behavior, spawn transform, host election, disconnect behavior, solo top-out, spectrum values/timing, penalty limits, and idempotency rules are frozen in `docs/protocol.md`.
-- Piece type randomization strategy and cross-round seed/repeat behavior; only same-round indexed equality is required.
-- If the optional bonus is pursued: score formula and validation, persistence lifetime/storage, leaderboard scope/order/ties, and room mode schema/default/reset semantics; the mandatory spec needs neither persistence nor scores.
+- The PDF does not mandate a piece randomizer or cross-round seed. Step 5 chooses a minimal implementation that guarantees same-round index stability.
+- TypeScript module format, build/watch tooling, test runner, and package-to-package linking must be selected in Step 0 after verifying compatibility with the chosen React/client toolchain and Node runtime.
+- The frozen protocol already resolves wire event and payload ambiguities. Do not reopen those decisions during implementation.
+- Scoring, persistence, leaderboards, and room modes are optional bonus work, not mandatory requirements.
