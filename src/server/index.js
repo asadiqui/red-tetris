@@ -1,5 +1,7 @@
 import fs  from 'fs'
 import debug from 'debug'
+import { RoomRegistry } from './room-registry'
+import { attachRoomEvents } from './room-events'
 
 const logerror = debug('tetris:error')
   , loginfo = debug('tetris:info')
@@ -27,7 +29,7 @@ const initApp = (app, params, cb) => {
   })
 }
 
-const initEngine = io => {
+const initEngine = (io, roomRegistry) => {
   io.on('connection', function(socket){
     loginfo("Socket connected: " + socket.id)
     socket.on('action', (action) => {
@@ -36,9 +38,10 @@ const initEngine = io => {
       }
     })
   })
+  attachRoomEvents(io, roomRegistry)
 }
 
-export function create(params){
+export function create(params, roomRegistry = new RoomRegistry()){
   const promise = new Promise( (resolve, reject) => {
     const app = require('http').createServer()
     initApp(app, params, () =>{
@@ -52,7 +55,7 @@ export function create(params){
         cb()
       }
 
-      initEngine(io)
+      initEngine(io, roomRegistry)
       resolve({stop})
     })
   })

@@ -91,6 +91,8 @@ Steps 0–1 are setup/coordination gates. Step 2 is complete; continue with Step
 
 **Documentation:** Keep behavior aligned with the frozen membership, rejection, and `room:hostChanged` semantics in `docs/protocol.md`; update that contract only if both teammates agree to a change.
 
+**Step 3 execution record (2026-12-09):** Added `RoomRegistry` to map each case-sensitive room to its own `Game` and each socket to one membership. The Socket.IO layer now handles `room:join` and `room:leave` acknowledgements, idempotent request IDs, room-scoped membership notifications, host changes, disconnect removal, and empty-room cleanup. Added registry and transport tests for concurrent rooms, same display names, join/leave, host/non-host behavior, migration with multiple survivors, running-room admission (including the transport `ROOM_LOCKED` response), host authorization, disconnect, and isolation. `npm test` passes 21 tests; coverage across `src` is 98.33% statements, 82.93% functions, 98.33% lines, and 88.70% branches. `npm run srv-dist` succeeds. ESLint reports 66 inherited starter warnings, with none in the new room modules. The frozen contract is unchanged. Start/restart transport and game-over orchestration remain in Step 4.
+
 ### Step 4 — Implement game lifecycle, admission lock, and elimination
 
 **Why / dependency:** A game can run solo or multiplayer, host controls start/restart, no player may join once started until the next round, and multiplayer ends at one remaining player (V.2.1; V.1). This builds on rooms and host ownership from Step 3.
