@@ -1,7 +1,5 @@
-import "./App.css";
-
 function App() {
-  return <div>Red tetris</div>;
+  return <div className="text-red-400">Red tetris</div>;
 }
 
 export default App;
