@@ -1,0 +1,180 @@
+# Red Tetris — Teammate B Implementation Plan
+
+This plan covers Teammate B's TypeScript client: the pure game engine, Redux state, socket layer and the single-page UI. The official specification in en.subject.pdf is authoritative. docs/work-split.md defines ownership. docs/protocol.md is frozen and defines the wire contract. docs/teammate-a-implementation-plan.md covers the server. This plan may choose implementation details only where those sources leave them open, and it must not present an implementation choice as a specification requirement.
+
+## Baseline
+
+On 2026-12-09 the team restarted on main with TypeScript on both sides and a client/server/shared package layout. client/ currently contains only a placeholder. There is no package manifest, so nothing installs, builds or tests yet. Do not claim the client builds or passes tests until the commands exist and have been run.
+
+Teammate A's Step 0 creates the package manifests and the quality pipeline. Step 0 below is the client's share of that work and must be agreed with A before either side edits manifests.
+
+## Architecture and boundaries
+
+- client/ is a React and TypeScript package owned by B. shared/ holds protocol types maintained jointly with A.
+- The client owns all board simulation: the 10×20 board, tetromino shapes and rotations, collision, locking, line clearing, penalty-row insertion, top-out detection and spectrum calculation. The server never does any of these.
+- The server owns room membership, host, round lifecycle, the shared piece sequence, spectrum relay and penalty routing. The client reports clears and top-outs, and the server trusts those reports.
+- The game engine (`client/src/engine/`) is pure TypeScript. It has no React, no Redux, no timers and no sockets. Everything else calls it.
+- Client source never uses `this`, except in custom `Error` subclasses.
+- The UI uses HTML with CSS Grid or Flexbox. No `<table>`, `<canvas>`, SVG (including CSS data-URI SVG backgrounds), jQuery or other DOM-manipulation libraries.
+- Do not add scoring, persistence or game modes to mandatory work. The PDF says there is no scoring system and no persistence is necessary.
+
+## Ordered implementation steps
+
+Complete each step and its acceptance checks before starting the next. For every step: read the relevant docs, state the scope, make only that step's changes, add or update tests, run the checks, fix regressions, update docs and record actual results in the execution log.
+
+### Step 0 — Client package bootstrap (with A)
+
+**Why / dependency:** nothing else can run without a reproducible TypeScript client build, test and coverage workflow.
+
+**Work:**
+
+- Agreed split: B creates the client/ package manifest and tooling, A creates the server/ one. Still to agree with A: who creates the shared/ manifest, how client and server link to shared/, the Node and npm versions, and the client build output directory that the server will serve.
+- Proposed client toolchain, to confirm with A: Vite, React 18, TypeScript with `strict: true`, Vitest with the V8 coverage provider, Testing Library with jsdom, and Redux with react-redux. Reconsider if A's Step 0 verification finds an incompatibility.
+- Add package scripts for dev, typecheck, production build, test and coverage. Set Vitest coverage thresholds to 70% statements, functions and lines and 50% branches.
+- Enforce the graded rules with lint: forbid `ThisExpression` in client source (allowing the single file that defines custom `Error` subclasses), and forbid the `table`, `canvas` and `svg` elements.
+- Configure the dev server so the client can reach the Socket.IO server (proxy or explicit URL). Production serves the built bundle from the same origin as the server.
+
+**Acceptance / verification:** a clean checkout installs, typechecks, builds and runs one placeholder test and the coverage command with the agreed Node and npm versions. The lint rules reject a test file containing `this`, `<table>` and `<canvas>`. Lockfiles are tracked, and `.env` stays ignored.
+
+**Documentation:** add the verified client commands and output paths to the root README. Never document a command that has not been run.
+
+### Step 1 — Engine types and tetromino data
+
+**Why / dependency:** the engine and the socket layer need one shared vocabulary before any behavior.
+
+**Work:**
+
+- Define types: `PieceType` (`I | J | L | O | S | T | Z`), `Rotation` (0 to 3), `Cell` (empty, a piece type, or penalty), `Board` (20 rows of 10 cells, readonly), `ActivePiece` (type, rotation, x, y) and the piece descriptor shape from docs/protocol.md section 5.3.
+- Encode the 28 shapes (7 pieces × 4 rotations) as 4×4 frames copied from the figure in the PDF (the shapes and rotation states). Spawn is origin (3, 0), rotation 0, for every piece type.
+- Define constants for width 10, height 20 and the penalty cell marker.
+
+**Acceptance / tests:** every shape has exactly four filled cells and fits its 4×4 frame; rotating through four steps returns to the start; spawn cells for every type lie inside the 10×20 field.
+
+**Documentation:** note the source figure in a comment and in the engine README section.
+
+### Step 2 — Pure board engine
+
+**Why / dependency:** the spec requires the board and piece logic to be pure functions (PDF IV). This is the core of B's mandatory work.
+
+**Work (all functions pure, returning new values):**
+
+- `createBoard`, `pieceCells`, `collides(board, piece)`, `tryMove(board, piece, dx, dy)`, `tryRotate(board, piece)` (decide and document wall-kick behavior; the PDF specifies none, so the minimal rule is that a rotation that collides is rejected).
+- `lockPiece(board, piece)` merges the piece into a copy of the board. `clearLines(board)` returns `{ board, cleared }` with `cleared` from 0 to 4.
+- `addPenaltyRows(board, count)` inserts indestructible rows at the bottom, shifts the stack up, and reports whether any filled cell was pushed above the top.
+- `spectrum(board)` returns ten integers from 0 to 20: the highest filled cell in each column, counting penalty rows.
+- `spawnPiece(descriptor)` and `canSpawn(board, piece)` for top-out detection.
+- Locking: the spec says a piece locks one frame after it touches the pile. Implement as a tick function: if the piece can move down, move it and clear `grounded`; if it cannot and `grounded` is already set, lock; otherwise set `grounded`. A successful move or rotation that frees the piece clears `grounded`. Document this rule.
+- Hard drop moves the piece to its lowest legal position and locks it at once.
+
+**Acceptance / tests:** table-driven tests for every function, including walls, floor, pile collision, rotation near walls, 1–4 line clears, non-adjacent clears, penalty insertion that does and does not overflow, spectrum with an empty board, a full column and penalty rows, last-moment slide and rotate before locking, and hard drop. Add a test asserting that inputs are not mutated (deep-freeze them).
+
+**Dependencies / risks:** no React, Redux, timers or randomness in this layer. Penalty rows must never be removed by `clearLines`.
+
+**Documentation:** list the engine's exports and the documented lock and rotation rules.
+
+### Step 3 — Redux state and reducers
+
+**Why / dependency:** the UI and the socket layer need one predictable state container.
+
+**Work:**
+
+- Design the state: connection status, room and player identity (from the join acknowledgement), phase (`idle`, `joining`, `waiting`, `running`, `over`, `locked`, `error`), `roundId`, players with spectrums, the board, the current piece, a buffer of upcoming piece descriptors with the next index to request, a queue of pending penalty rows, a local `toppedOut` flag, the winner and the last error.
+- Write reducers as pure functions that call the engine. Keep reducers free of timers and I/O.
+- Decide between plain Redux with `redux-thunk` and Redux Toolkit; record the decision. Either way, state shapes stay serializable.
+
+**Acceptance / tests:** reducer tests for each action, including a round start resetting the board, buffer, spectrum sequence and penalty queue, a piece spawning from the buffer, a lock followed by a clear, and a top-out setting `toppedOut` once.
+
+**Documentation:** document the state shape and action list.
+
+### Step 4 — Game loop and keyboard input (offline solo)
+
+**Why / dependency:** Milestone 1 requires a locally playable game before the server is ready.
+
+**Work:**
+
+- Implement a constant-speed tick (one drop per interval, with the interval a named constant) as a React hook or middleware. It starts when the round is running and stops on top-out, `game:over` or unmount.
+- Map keys: Left and Right move, Up rotates, Down soft-drops, Space hard-drops. Prevent default scrolling for those keys and ignore input unless the round is running and the player has not topped out.
+- Provide a local piece source that returns descriptors in the protocol's shape, used for tests and for offline solo play until the server is connected. It must not remain the default in production.
+
+**Acceptance / tests:** with fake timers, assert one drop per tick, lock-after-touch timing, soft and hard drop, input ignored after top-out, and loop cleanup. Manually verify a full solo game: pieces fall, lines clear, the game ends on top-out.
+
+### Step 5 — Routing, screens and UI
+
+**Why / dependency:** the SPA must parse `/<room>/<player_name>` and show the board, next piece, host controls and opponent spectrums (PDF V.2).
+
+**Work:**
+
+- Implement `parseRoute(pathname)` as a pure, tested function: exactly two non-empty segments, each percent-decoded once and trimmed, 1–64 characters, no control characters, room names case-sensitive. Invalid URLs show a clear message.
+- Screens: invalid URL, joining, lobby (waiting, with the host's Start button), playing, "game in progress" (after `ROOM_LOCKED`), and game over (winner, reason, host's Restart button).
+- `Board` renders the 20×10 matrix with CSS Grid, one element per cell, styled by cell type; the active piece is drawn by merging it onto a copy of the board for display only. A next-piece preview uses the first buffered piece. An opponents panel lists names and renders each spectrum as ten bars with Flexbox or Grid. Treat a `null` spectrum as ten zeros.
+- Use CSS variables for piece colors, `aspect-ratio` for responsive sizing, and `gap` for cell spacing. Remove any SVG or CodePen background snippets.
+
+**Acceptance / tests:** `parseRoute` table tests, component tests for each screen using a mocked store, and a check that `Board` renders exactly 200 cells and no `table`, `canvas` or `svg`.
+
+### Step 6 — Socket layer and protocol integration
+
+**Why / dependency:** Milestone 2 connects the client to the live server using the frozen protocol.
+
+**Work:**
+
+- Build a typed socket middleware that imports event and payload types from shared/. Every command except `piece:request` carries a `requestId` unique within the connection. Handle each acknowledgement envelope, mapping error codes to UI state.
+- Join on load with the parsed room and name. Send `game:start` and `game:restart` only from the host UI.
+- Piece supply: when a round starts, request the first batch (suggested five pieces, `fromIndex: 0`), and request more when fewer than two unplayed pieces remain. Never request below the next unrequested index except on retry.
+- After each lock, clear and penalty insertion, send `spectrum:update` with `sequence` starting at 1 each round. After a clear of 1–4 lines, send `game:linesCleared` with a unique `eventId`. When the next piece cannot spawn, send `player:topOut` once with an `eventId`.
+- On `penalty:received`, add the count to the pending queue and insert the rows when the next piece spawns. Ignore penalties after local top-out or `game:over`, and ignore events with a stale `roundId`.
+- On `game:started` and `game:restarted`, reset the board, buffer, queue, opponent spectrums (to zeros) and the local sequence. On `game:over`, stop the loop and input for every client, including the winner.
+- Handle `room:playerJoined`, `room:playerLeft`, `room:hostChanged`, `spectrum:updated` and `player:eliminated`. A disconnect shows a clear message; there is no automatic rejoin.
+
+**Acceptance / tests:** tests with a fake socket covering each command's payload and `requestId`, each acknowledgement and notification, the piece prefetch thresholds, spectrum sequence reset, unique event IDs, penalty queuing and application, and ignoring stale-round events. Add a type-level check that the client can only build payloads that match shared/.
+
+### Step 7 — End-to-end integration with the server
+
+**Why / dependency:** confirms the client and A's server agree on the frozen contract.
+
+**Work:**
+
+- Run the contract fixtures in docs/protocol.md section 7 (solo, shared pieces, penalties, host departure, room isolation, late join, refresh during a running round, penalty after top-out) against the real server, using automated tests where practical and two browser tabs for manual checks.
+- Fix mismatches in the implementation. Change docs/protocol.md only with both teammates' agreement.
+
+**Acceptance / verification:** every fixture passes. Two players in one room see identical pieces, spectrums update, penalties arrive, elimination and game over behave as documented, and a refresh mid-round returns the "game in progress" screen.
+
+### Step 8 — Coverage, quality gate and readiness
+
+**Work:**
+
+- Run a clean install, typecheck, lint, build, tests and coverage from a clean checkout. Confirm 70% statements, functions and lines and 50% branches for client code, and that the combined project report meets the same thresholds.
+- Review uncovered branches that represent required behavior. Do not exclude required code or lower thresholds.
+- Walk through the peer-evaluation checklist from the PDF (single page, no forbidden elements, no `this`, pure engine, concurrent rooms, solo play) and record the results. Confirm no secrets are committed.
+- Only then consider bonus work, on separate branches.
+
+## Requirement traceability
+
+| Requirement | Official source | Client coverage |
+|---|---|---|
+| TypeScript allowed; latest JavaScript | PDF IV | Step 0 |
+| No `this` in client code | PDF IV | Step 0 lint rule, all steps |
+| Board and piece logic as pure functions | PDF IV | Steps 1–2 |
+| Modern framework; no table, canvas, SVG or jQuery; Grid or Flexbox | PDF IV, V.2 | Steps 0 and 5 |
+| 10×20 board, original tetrominoes and rotations | PDF V.1 | Steps 1–2 |
+| Left, Right, Up, Down and Space controls; lock one frame after touching | PDF V.1 | Steps 2 and 4 |
+| Spectrum of opponents; next-piece preview | PDF V.1 | Steps 2 and 5 |
+| n cleared lines send n minus 1 penalty rows | PDF V.1 | Steps 2 and 6 |
+| URL `/<room>/<player_name>`; host controls; no mid-round joins | PDF V.2.1 | Steps 5 and 6 |
+| Same pieces for all players in a room | PDF V.2 | Step 6 (consumes the shared sequence) |
+| Solo play; last survivor wins | PDF V.1 | Steps 4 and 6 |
+| Coverage thresholds | PDF IV, V.2.5 | Steps 0 and 8 |
+| No committed secrets | PDF V.2.5 | Step 0 |
+| Scoring, persistence and modes | PDF VI | Deferred bonus |
+
+## Decisions deliberately left open
+
+- Client toolchain details (Vite, Vitest, lint setup) pending A's Step 0 verification.
+- Plain Redux with thunks versus Redux Toolkit.
+- Rotation wall-kick behavior beyond "reject colliding rotations".
+- The drop interval and keyboard auto-repeat handling.
+- The method for generating `requestId` and `eventId` values (counter or UUID).
+- Styling approach (plain CSS versus CSS modules) and the color palette.
+
+## Execution log
+
+Record each step's actual commands, results and date here after it has been verified. No steps have been run yet.
