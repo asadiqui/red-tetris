@@ -18,6 +18,16 @@ The frozen client/server event contract remains in docs/protocol.md. It was pres
 
 Each application directory will be its own npm package. A root package, if used, will coordinate package installation and scripts; application dependencies belong to their respective packages. The plan's bootstrap step will establish the exact package-manager and build commands before they are documented as usable.
 
+## Shared protocol types
+
+`shared/src/protocol.ts` holds the compile-time shapes for docs/protocol.md; every type names the protocol section it mirrors. `shared/src/index.ts` is the entry point. `shared/fixtures/` has positive fixtures (the section 7 examples) and negative fixtures (`@ts-expect-error` lines that must not compile).
+
+Verified command, run from `shared/` after `npm install`:
+
+- `npm run typecheck` — typechecks the types and both fixture files. It fails if a negative fixture starts compiling.
+
+How client and server link to `shared/` is not decided yet.
+
 ## Ownership and constraints
 
 Teammate A owns server-side room and player management, host assignment and migration, lifecycle and winner state, shared piece distribution, spectrum relay, penalty routing, HTTP static serving, and server tests.
