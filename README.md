@@ -29,6 +29,8 @@ From the repository root:
 - `npm run build` — builds shared, server, then client. Server output is `server/dist/`; client output is `client/dist/`.
 - `npm test` — runs package tests.
 - `npm run coverage` — runs package coverage commands.
+- `npm run lint` — currently runs the client ESLint configuration; server/shared lint scripts have not been added.
+- `npm run clean` — removes each package's generated `dist/` and `coverage/` directories.
 - `npm run dev:server` and `npm run dev:client` — start the server and Vite client.
 
 The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). The server listens on `PORT` (default 3004); `/health` returns a minimal readiness response. The client dev server proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).

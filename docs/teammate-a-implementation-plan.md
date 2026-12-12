@@ -4,7 +4,7 @@ This plan covers Teammate A's TypeScript server, room orchestration, HTTP/Socket
 
 ## Reset baseline
 
-On 2026-12-09, the team chose to restart on main with TypeScript on both sides and a client/server/shared package layout. The prior JavaScript scaffold and its application source, tests, dependency manifests, build output, and installed modules were removed. Since then, the shared protocol package and Teammate B's initial React/Vite client have landed. The server directory remains a placeholder before Step 0.
+On 2026-12-09, the team chose to restart on main with TypeScript on both sides and a client/server/shared package layout. The prior JavaScript scaffold and its application source, tests, dependency manifests, build output, and installed modules were removed. Since then, the shared protocol package and Teammate B's initial React/Vite client have landed. Step 0 now bootstraps the root workspace and minimal server runner; game behavior remains for later steps.
 
 The frozen docs/protocol.md was not edited. The former JavaScript implementation and its passing-test records are historical and do not describe the current TypeScript packages. Shared protocol types exist; server game behavior remains unimplemented.
 
@@ -59,7 +59,9 @@ Complete each step and its acceptance checks before starting the next. For every
 
 **Execution record (branch `feat/step0-typescript-bootstrap`):** Node.js `v26.14.0` and npm `11.21.3` are declared (`.nvmrc`, root `engines`, and `packageManager`). A root npm workspace uses the root `package-lock.json`; package manifests remain in `client/`, `server/`, and `shared/`. Shared is built first to emit `shared/dist/` JS and declarations. Client's existing Vite build emits `client/dist/`; server build emits `server/dist/`.
 
-Verified from the repository root after `npm ci --cache /tmp/red-tetris-npm-cache`: `npm run typecheck`, `npm test`, `npm run lint`, `npm run coverage`, and `npm run build` all pass. Client tests: 5 passing; server bootstrap smoke test: 1 passing. Client coverage: 94.73% statements, 100% functions, 93.33% lines, 50% branches. Server coverage: 100% statements, 75% functions, 100% lines, 66.66% branches. The server coverage excludes only the executable `src/main.ts` wiring; exported server behavior is covered. Server test binding required an authorized local network-capable check because the default sandbox denies listening sockets. A clean install, build, and server test were verified; a combined cross-package coverage report is deferred to Step 8.
+Verified from the repository root after `npm ci --cache /tmp/red-tetris-npm-cache` on Node.js `v26.14.0` and npm `11.21.3`: `npm run typecheck`, `npm test`, `npm run lint`, `npm run coverage`, `npm run build`, and `npm run clean` all pass. Client tests: 5 passing; server tests: 3 passing. Client coverage: 94.73% statements, 100% functions, 93.33% lines, 50% branches. Server coverage: 100% statements, functions, lines, and branches. The server coverage excludes only the executable `src/main.ts` wiring; exported server behavior is covered. Server tests bind local TCP sockets. `engine-strict=true` rejects unsupported Node/npm versions. The `clean` command was verified to remove generated package builds and coverage. A combined cross-package coverage report is deferred to Step 8.
+
+The follow-up review added npm `engine-strict=true` so the declared Node/npm ranges fail installation when unsupported, a shared port parser with readable invalid-port and listen-error handling, and cleanup of package `dist/` and `coverage/` outputs. The root `lint` command currently runs the existing client ESLint configuration only; server/shared lint configuration is not part of this bootstrap and is not implied by that command. Tests cover port bounds and `EADDRINUSE` reporting.
 
 ### Step 1 — Add shared TypeScript protocol types
 

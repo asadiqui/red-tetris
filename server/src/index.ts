@@ -15,9 +15,27 @@ export function createGameServer() {
   return { httpServer, io }
 }
 
-export function startGameServer(port = Number(process.env.PORT ?? 3004), onListening = () => {}) {
+export function parsePort(value: string | undefined) {
+  if (value === undefined) return 3004
+  if (!/^(0|[1-9]\d*)$/.test(value)) {
+    throw new Error('PORT must be an integer from 0 through 65535')
+  }
+  const port = Number(value)
+  if (port > 65535) throw new Error('PORT must be an integer from 0 through 65535')
+  return port
+}
+
+export function startGameServer(
+  port: number,
+  onListening: () => void,
+  onError: (error: Error) => void,
+) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error('PORT must be an integer from 0 through 65535')
+  }
   const gameServer = createGameServer()
   gameServer.httpServer.once('listening', onListening)
+  gameServer.httpServer.once('error', onError)
   gameServer.httpServer.listen(port, '0.0.0.0')
   return gameServer
 }

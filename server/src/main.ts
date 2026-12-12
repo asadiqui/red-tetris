@@ -1,6 +1,15 @@
-import { startGameServer } from './index.js'
+import { parsePort, startGameServer } from './index.js'
 
-const port = Number(process.env.PORT ?? 3004)
-startGameServer(port, () => {
-  process.stdout.write(`Red Tetris server listening on ${port}\n`)
-})
+try {
+  const port = parsePort(process.env.PORT)
+  startGameServer(port, () => {
+    process.stdout.write(`Red Tetris server listening on ${port}\n`)
+  }, (error) => {
+    process.stderr.write(`Failed to start Red Tetris server: ${error.message}\n`)
+    process.exitCode = 1
+  })
+} catch (error) {
+  const message = error instanceof Error ? error.message : String(error)
+  process.stderr.write(`Failed to start Red Tetris server: ${message}\n`)
+  process.exitCode = 1
+}
