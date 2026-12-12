@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { startGameServer } from './index.js'
 
 describe('bootstrap HTTP server', () => {
-  const active: ReturnType<typeof createGameServer>[] = []
+  const active: ReturnType<typeof startGameServer>[] = []
   afterEach(async () => {
     await Promise.all(active.splice(0).map(({ io, httpServer }) => new Promise<void>((resolve) => {
       io.close(() => resolve())
