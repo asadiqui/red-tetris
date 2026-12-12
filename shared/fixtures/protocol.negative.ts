@@ -108,10 +108,8 @@ export const badPiece: PenaltyReceivedPayload = {
 // @ts-expect-error 'paused' is not a room phase
 export const badPhase: RoomJoinData['phase'] = 'paused'
 
-// Section 6 allows implementation-specific codes, so a new string code is accepted
-// (see the positive fixtures). Only non-string codes are rejected.
-// @ts-expect-error an error code is a string
-export const badError: Ack<RoomJoinData> = { ok: false, error: { code: 42, message: 'x' } }
+// @ts-expect-error unknown error codes are rejected until one is adopted into the union
+export const badError: Ack<RoomJoinData> = { ok: false, error: { code: 'NOPE', message: 'x' } }
 
 // The acknowledgement envelope cannot mix the success and failure shapes.
 // @ts-expect-error a failure has no data

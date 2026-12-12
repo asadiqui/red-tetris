@@ -4,7 +4,9 @@
  * Source of truth: docs/protocol.md (frozen 2026-12-08). Every type below names
  * the protocol section it mirrors. Do not add an event or field here that the
  * document does not define; change the document first, with both teammates.
- * Error codes are the exception: section 6 lets implementations add specific codes.
+ * Error codes are the exception: section 6 permits implementation-specific codes,
+ * so a selected code may be added to `ErrorCode` and the fixtures once adopted,
+ * without editing the protocol document.
  *
  * Types are erased at runtime. The server must still validate every incoming
  * payload; these types do not do that for it.
@@ -32,8 +34,12 @@ export type PlayerLeftReason = 'leave' | 'disconnect'
 /** Section 5.6: why a player was eliminated. */
 export type EliminationReason = 'top_out'
 
-/** Section 6: the minimum error codes every implementation must support. */
-export type KnownErrorCode =
+/**
+ * Section 6: the minimum error codes every implementation must support. The union
+ * is closed: add a concrete implementation-specific code here, and a fixture, only
+ * when both teammates adopt it.
+ */
+export type ErrorCode =
   | 'BAD_REQUEST'
   | 'ALREADY_JOINED'
   | 'NOT_IN_ROOM'
@@ -47,9 +53,6 @@ export type KnownErrorCode =
   | 'INVALID_SPECTRUM'
   | 'INVALID_LINE_COUNT'
   | 'REQUEST_ID_REUSED'
-
-
-export type ErrorCode = KnownErrorCode | (string & {})
 
 /**
  * Section 5.4: ten column heights, each an integer 0-20. The tuple enforces the

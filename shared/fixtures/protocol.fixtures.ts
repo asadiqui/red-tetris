@@ -125,12 +125,6 @@ export const spectrumUpdated = {
   heights: [0, 2, 5, 8, 10, 7, 3, 1, 0, 0],
 } satisfies SpectrumUpdatedPayload
 
-// Section 6: implementations may add specific error codes beyond the minimum set.
-export const customErrorAck = {
-  ok: false,
-  error: { code: 'ROOM_NAME_TOO_LONG', message: 'Room name is too long.' },
-} satisfies Ack<RoomJoinData>
-
 // Section 5.4: an older sequence is acknowledged as ignored.
 export const spectrumIgnoredAck = { ok: true, data: { ignored: true } } satisfies Ack<{ ignored?: true }>
 
