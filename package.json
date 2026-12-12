@@ -1,0 +1,17 @@
+{
+  "name": "red-tetris",
+  "private": true,
+  "packageManager": "npm@11.21.3",
+  "engines": { "node": ">=26 <27", "npm": ">=11 <12" },
+  "workspaces": ["shared", "client", "server"],
+  "scripts": {
+    "typecheck": "npm run build --workspace=@red-tetris/shared && npm run typecheck --workspaces --if-present",
+    "build": "npm run build --workspace=@red-tetris/shared && npm run build --workspace=@red-tetris/server && npm run build --workspace=client",
+    "dev:server": "npm run dev --workspace=@red-tetris/server",
+    "dev:client": "npm run dev --workspace=client",
+    "test": "npm run test --workspaces --if-present",
+    "coverage": "npm run coverage --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "clean": "npm run clean --workspaces --if-present"
+  }
+}

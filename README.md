@@ -4,7 +4,7 @@ Red Tetris is a two-person, browser-based multiplayer Tetris project. The offici
 
 ## Current state
 
-The project is being restarted from a clean TypeScript package layout. The previous JavaScript application scaffold, tests, build outputs, and installed dependencies have been removed. The client, server, and shared directories currently contain only placeholders; package manifests and implementation will be added in the ordered steps in docs/teammate-a-implementation-plan.md.
+The repository uses npm workspaces for the client, server, and shared protocol package. The client has a minimal React/Vite demo owned by Teammate B; the server bootstrap is intentionally a health endpoint and Socket.IO runner, with game behavior to be implemented in later steps.
 
 The frozen client/server event contract remains in docs/protocol.md. It was preserved without changes during the reset.
 
@@ -16,17 +16,22 @@ The frozen client/server event contract remains in docs/protocol.md. It was pres
 - docs/ — official project context, ownership split, frozen protocol, and implementation plan.
 - en.subject.pdf — official project specification.
 
-Each application directory will be its own npm package. A root package, if used, will coordinate package installation and scripts; application dependencies belong to their respective packages. The plan's bootstrap step will establish the exact package-manager and build commands before they are documented as usable.
+Each directory is an npm package. The root workspace coordinates one tracked lockfile; application dependencies remain in their packages. Shared is built before server and client so both consume the same emitted types.
 
 ## Shared protocol types
 
 `shared/src/protocol.ts` holds the compile-time shapes for docs/protocol.md; every type names the protocol section it mirrors. `shared/src/index.ts` is the entry point. `shared/fixtures/` has positive fixtures (the section 7 examples) and negative fixtures (`@ts-expect-error` lines that must not compile).
 
-Verified command, run from `shared/` after `npm install`:
+From the repository root:
 
-- `npm run typecheck` — typechecks the types and both fixture files. It fails if a negative fixture starts compiling.
+- `npm ci` — clean install using the tracked workspace lockfile.
+- `npm run typecheck` — checks all packages.
+- `npm run build` — builds shared, server, then client. Server output is `server/dist/`; client output is `client/dist/`.
+- `npm test` — runs package tests.
+- `npm run coverage` — runs package coverage commands.
+- `npm run dev:server` and `npm run dev:client` — start the server and Vite client.
 
-How client and server link to `shared/` is not decided yet.
+The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). The server listens on `PORT` (default 3004); `/health` returns a minimal readiness response. The client dev server proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).
 
 ## Ownership and constraints
 
@@ -42,4 +47,4 @@ TypeScript types help both sides share the protocol shape, but they do not repla
 2. Review docs/work-split.md and the frozen docs/protocol.md.
 3. Follow docs/teammate-a-implementation-plan.md for Teammate A's work.
 
-The repository reset intentionally removed the old package scripts, so install, build, test, and coverage commands are not available yet. The bootstrap step will add and verify them using the team's declared Node.js and npm versions. The current development environment reports Node.js 26.14.0 and npm 11.21.3; the package requirements will be recorded and tested during bootstrap.
+Step 0's package, build, test, and coverage commands were verified under Node.js 26.14.0 and npm 11.21.3. See docs/teammate-a-implementation-plan.md for the step acceptance checklist and execution record.
