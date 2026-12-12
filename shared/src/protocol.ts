@@ -2,8 +2,9 @@
  * Compile-time shapes for the Red Tetris Socket.IO contract.
  *
  * Source of truth: docs/protocol.md (frozen 2026-12-08). Every type below names
- * the protocol section it mirrors. Do not add an event, field or error code here
- * that the document does not define; change the document first, with both teammates.
+ * the protocol section it mirrors. Do not add an event or field here that the
+ * document does not define; change the document first, with both teammates.
+ * Error codes are the exception: section 6 lets implementations add specific codes.
  *
  * Types are erased at runtime. The server must still validate every incoming
  * payload; these types do not do that for it.
@@ -32,7 +33,7 @@ export type PlayerLeftReason = 'leave' | 'disconnect'
 export type EliminationReason = 'top_out'
 
 /** Section 6: the minimum error codes every implementation must support. */
-export type ErrorCode =
+export type KnownErrorCode =
   | 'BAD_REQUEST'
   | 'ALREADY_JOINED'
   | 'NOT_IN_ROOM'
@@ -46,6 +47,9 @@ export type ErrorCode =
   | 'INVALID_SPECTRUM'
   | 'INVALID_LINE_COUNT'
   | 'REQUEST_ID_REUSED'
+
+
+export type ErrorCode = KnownErrorCode | (string & {})
 
 /**
  * Section 5.4: ten column heights, each an integer 0-20. The tuple enforces the
@@ -190,7 +194,10 @@ export interface PieceRequestData {
 
 /**
  * Section 5.4 only defines the ignored case (`{ ignored: true }`, for a duplicate
- * or older sequence). What an accepted update returns is not specified; see PR notes.
+ * or older sequence). What an accepted update returns is NOT specified by the
+ * protocol. `ignored` is optional here as a placeholder so that an empty `data`
+ * object compiles; this is an implementation choice pending joint agreement, not
+ * a frozen contract detail. Callers must only rely on `ignored === true`.
  */
 export interface SpectrumUpdateData {
   ignored?: true
@@ -201,7 +208,11 @@ export interface LinesClearedData {
   penaltyCount: number
 }
 
-/** Section 5.6 does not define success data for `player:topOut`; see PR notes. */
+/**
+ * Section 5.6 does not define success data for `player:topOut`. An empty object is
+ * a placeholder pending joint agreement, not a frozen contract detail. Callers
+ * must not read any field from it.
+ */
 export type TopOutData = Record<string, never>
 
 // ---------------------------------------------------------------------------
@@ -227,12 +238,13 @@ export type GameStartedPayload = GameRoundData
 /** Section 5.2 */
 export type GameRestartedPayload = GameRoundData
 
-/** Section 5.2: `winner` is `null` for `no_active_players` and `solo_top_out`. */
-export interface GameOverPayload {
-  roundId: string
-  winner: PlayerSummary | null
-  reason: GameOverReason
-}
+/**
+ * Section 5.2: `last_player` has a winner; `no_active_players` and `solo_top_out`
+ * have `winner: null`. Discriminated on `reason` so other pairs do not compile.
+ */
+export type GameOverPayload =
+  | { roundId: string; reason: 'last_player'; winner: PlayerSummary }
+  | { roundId: string; reason: 'no_active_players' | 'solo_top_out'; winner: null }
 
 /** Section 5.4 */
 export interface SpectrumUpdatedPayload extends PlayerSummary {

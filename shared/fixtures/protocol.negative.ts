@@ -79,6 +79,24 @@ export const clearWithPenaltyCount: LinesClearedPayload = {
 // @ts-expect-error 'draw' is not a game-over reason
 export const badReason: GameOverPayload = { roundId: 'x', winner: null, reason: 'draw' }
 
+// Section 5.2: winner and reason must agree.
+// @ts-expect-error last_player requires a winner
+export const lastPlayerWithoutWinner: GameOverPayload = { roundId: 'x', winner: null, reason: 'last_player' }
+
+// @ts-expect-error no_active_players has no winner
+export const noActivePlayersWithWinner: GameOverPayload = {
+  roundId: 'x',
+  winner: { playerId: 'p', playerName: 'Bob' },
+  reason: 'no_active_players',
+}
+
+// @ts-expect-error solo_top_out has no winner
+export const soloTopOutWithWinner: GameOverPayload = {
+  roundId: 'x',
+  winner: { playerId: 'p', playerName: 'Bob' },
+  reason: 'solo_top_out',
+}
+
 export const badPiece: PenaltyReceivedPayload = {
   roundId: 'x',
   fromPlayerId: 'p',
@@ -90,8 +108,10 @@ export const badPiece: PenaltyReceivedPayload = {
 // @ts-expect-error 'paused' is not a room phase
 export const badPhase: RoomJoinData['phase'] = 'paused'
 
-// @ts-expect-error unknown error codes are not part of the contract
-export const badError: Ack<RoomJoinData> = { ok: false, error: { code: 'NOPE', message: 'x' } }
+// Section 6 allows implementation-specific codes, so a new string code is accepted
+// (see the positive fixtures). Only non-string codes are rejected.
+// @ts-expect-error an error code is a string
+export const badError: Ack<RoomJoinData> = { ok: false, error: { code: 42, message: 'x' } }
 
 // The acknowledgement envelope cannot mix the success and failure shapes.
 // @ts-expect-error a failure has no data
