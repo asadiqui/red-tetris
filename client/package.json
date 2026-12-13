@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "engines": { "node": ">=26 <27" },
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -11,9 +12,11 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "clean": "node -e \"for(const path of ['dist','coverage'])require('node:fs').rmSync(path,{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@red-tetris/shared": "*",
     "@reduxjs/toolkit": "^2.16.0",
     "@tailwindcss/vite": "^4.3.5",
     "react": "^19.3.1",
