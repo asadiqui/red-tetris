@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { BOARD_HEIGHT, BOARD_WIDTH, SHAPE_FRAME_SIZE, SPAWN_ORIGIN, SPAWN_ROTATION } from './constants'
+import {
+  BOARD_HEIGHT,
+  BOARD_WIDTH,
+  SHAPE_FRAME_SIZE,
+  SPAWN_ORIGIN,
+  SPAWN_ROTATION,
+} from './constants'
 import { rotateClockwise, shapeCells } from './shapes'
 import { PIECE_TYPES, type CellOffset, type PieceType, type Rotation } from './types'
 
 const ROTATIONS: readonly Rotation[] = [0, 1, 2, 3]
 
 // Sorted "x,y" keys so two cell lists compare equal regardless of order.
-const keys = (cells: readonly CellOffset[]): string[] =>
-  cells.map(({ x, y }) => `${x},${y}`).sort()
+const keys = (cells: readonly CellOffset[]): string[] => cells.map(({ x, y }) => `${x},${y}`).sort()
 
 // Clockwise quarter turn inside a square box of the given size, with y pointing down.
 const turnInBox = (cells: readonly CellOffset[], size: number): CellOffset[] =>
@@ -15,7 +20,12 @@ const turnInBox = (cells: readonly CellOffset[], size: number): CellOffset[] =>
 
 // Rotation box used by the subject's figure: 4x4 for I, 3x3 for J, L, S, T and Z.
 const ROTATION_BOX: Readonly<Record<Exclude<PieceType, 'O'>, number>> = {
-  I: 4, J: 3, L: 3, S: 3, T: 3, Z: 3,
+  I: 4,
+  J: 3,
+  L: 3,
+  S: 3,
+  T: 3,
+  Z: 3,
 }
 
 describe('PIECE_TYPES', () => {

@@ -2,7 +2,15 @@ import type { PieceType, Rotation } from '@red-tetris/shared'
 
 export type { PieceDescriptor, PieceType, Rotation } from '@red-tetris/shared'
 
-export const PIECE_TYPES = ['I', 'J', 'L', 'O', 'S', 'T', 'Z'] as const satisfies readonly PieceType[]
+export const PIECE_TYPES = [
+  'I',
+  'J',
+  'L',
+  'O',
+  'S',
+  'T',
+  'Z',
+] as const satisfies readonly PieceType[]
 
 // A board cell is empty, holds a locked piece, or is an indestructible penalty row.
 export type Cell = 'empty' | PieceType | 'penalty'

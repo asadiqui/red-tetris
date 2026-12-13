@@ -11,7 +11,7 @@ const noThis = {
   message: 'The subject forbids `this` in client code.',
 }
 const noForbiddenElements = {
-  selector: "JSXOpeningElement[name.name=/^(table|canvas|svg)$/]",
+  selector: 'JSXOpeningElement[name.name=/^(table|canvas|svg)$/]',
   message: 'The subject forbids <table>, <canvas> and <svg>.',
 }
 

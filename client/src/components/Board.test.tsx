@@ -5,7 +5,9 @@ import type { BoardGrid, Cell } from '../engine/types'
 import { Board } from './Board'
 
 const emptyBoard = (): Cell[][] =>
-  Array.from({ length: BOARD_HEIGHT }, () => Array.from({ length: BOARD_WIDTH }, (): Cell => 'empty'))
+  Array.from({ length: BOARD_HEIGHT }, () =>
+    Array.from({ length: BOARD_WIDTH }, (): Cell => 'empty'),
+  )
 
 describe('Board', () => {
   it('renders one element per cell', () => {
