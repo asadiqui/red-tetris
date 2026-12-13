@@ -30,10 +30,12 @@ From the repository root:
 - `npm test` — runs package tests.
 - `npm run coverage` — runs package coverage commands.
 - `npm run lint` — currently runs the client ESLint configuration; server/shared lint scripts have not been added.
+- `npm run format --workspace=client` — rewrites client files with Prettier (config in `client/.prettierrc.json`).
+- `npm run format:check --workspace=client` — reports client files that are not formatted, without changing them.
 - `npm run clean` — removes each package's generated `dist/` and `coverage/` directories.
 - `npm run dev:server` and `npm run dev:client` — start the server and Vite client.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 
 The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). The server listens on `PORT` (default 3004); `/health` returns a minimal readiness response. The client dev server proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).
 

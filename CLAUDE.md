@@ -17,6 +17,13 @@ If a lower item contradicts a higher one, the higher one wins. Do not present a 
 
 The repo was restarted as TypeScript. `client/`, `server/` and `shared/` may hold only placeholders until Step 0 of each plan lands. No build, test or lint commands are verified yet. Never claim a command works until it has been run, and add commands to this file and the README only after verifying them.
 
+## Commands
+
+Verified from the repository root:
+
+- `npm run format --workspace=client` rewrites client files with Prettier (config in `client/.prettierrc.json`).
+- `npm run format:check --workspace=client` fails if any client file is not formatted. CI runs it.
+
 ## Hard rules from the subject
 
 - Client code never uses `this` (custom `Error` subclasses excepted).
