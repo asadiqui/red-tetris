@@ -81,6 +81,8 @@ The follow-up review added npm `engine-strict=true` so the declared Node/npm ran
 
 **Documentation:** Add package entry-point and type-check commands to the README. Link the shared type definitions to the relevant protocol sections.
 
+**Teammate A execution record (branch `feat/step1-server-protocol-types`):** PR #4 added the shared protocol types, positive examples, and negative compile fixtures. Step 0 connected `server/` to the shared workspace and arranged for shared declarations to build before the server. This step applies the shared `ClientToServerEvents` and `ServerToClientEvents` maps to the server's Socket.IO instance, so server event handlers and emissions will be checked against the shared contract. The client package is owned by Teammate B and was not changed; its import/integration remains B's responsibility. Runtime payload validation remains future server work and is not replaced by these compile-time types.
+
 ### Step 2 — Implement and unit-test the server domain classes
 
 **Why / dependency:** The specification requires prototype-based server OOP and at least Player, Piece, and Game classes (PDF IV). These classes support membership and lifecycle orchestration.

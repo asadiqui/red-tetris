@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
+import type { ClientToServerEvents, ServerToClientEvents } from '@red-tetris/shared'
 
 export function createGameServer() {
   const httpServer = createServer((request, response) => {
@@ -11,7 +12,7 @@ export function createGameServer() {
     response.writeHead(404, { 'content-type': 'text/plain' })
     response.end('Not found')
   })
-  const io = new Server(httpServer, { serveClient: false })
+  const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { serveClient: false })
   return { httpServer, io }
 }
 
