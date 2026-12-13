@@ -1,0 +1,241 @@
+import { describe, expect, it } from 'vitest'
+import type { PieceDescriptor } from '@red-tetris/shared'
+import { DomainError, Game, Piece, Player } from './index.js'
+
+const pieceDescriptor = (overrides: Partial<PieceDescriptor> = {}): PieceDescriptor => ({
+  roundId: 'round-1',
+  index: 0,
+  type: 'T',
+  origin: { x: 3, y: 0 },
+  rotation: 0,
+  ...overrides,
+})
+
+const player = (playerId: string, room = 'red', playerName = 'Alice') =>
+  new Player({ playerId, playerName, room })
+
+function expectDomainError(action: () => unknown, code: DomainError['code']): void {
+  try {
+    action()
+    expect.fail(`Expected ${code}`)
+  } catch (error) {
+    expect(error).toBeInstanceOf(DomainError)
+    expect((error as DomainError).code).toBe(code)
+  }
+}
+
+describe('Player', () => {
+  it('uses a class prototype and normalizes valid room and display names', () => {
+    const member = player('player-1', ' red ', ' Alice ')
+    expect(Object.getPrototypeOf(member)).toBe(Player.prototype)
+    expect(member.room).toBe('red')
+    expect(member.playerName).toBe('Alice')
+    expect(member.connected).toBe(true)
+    expect(member.active).toBe(true)
+    expect(member.host).toBe(false)
+  })
+
+  it('rejects empty identifiers, invalid names, controls, and overlong names', () => {
+    for (const options of [
+      { playerId: '', playerName: 'Alice', room: 'red' },
+      { playerId: 'p\u0000', playerName: 'Alice', room: 'red' },
+      { playerId: 'p', playerName: '  ', room: 'red' },
+      { playerId: 'p', playerName: 'A\nlice', room: 'red' },
+      { playerId: 'p', playerName: 'a'.repeat(65), room: 'red' },
+      { playerId: 'p', playerName: 'Alice', room: '  ' },
+    ]) {
+      expect(() => new Player(options)).toThrow(DomainError)
+    }
+  })
+
+  it('keeps host, elimination, and disconnect state consistent', () => {
+    const member = player('player-1')
+    member.setHost(true)
+    expect(member.host).toBe(true)
+    expect(member.eliminate()).toBe(true)
+    expect(member.eliminate()).toBe(false)
+    expect(member.active).toBe(false)
+    member.disconnect()
+    expect(member.connected).toBe(false)
+    expect(member.host).toBe(false)
+    expect(() => member.setHost(true)).toThrow(DomainError)
+  })
+})
+
+describe('Piece', () => {
+  it('is prototype-backed, preserves the shared type and spawn descriptor, and serializes defensively', () => {
+    const descriptor = pieceDescriptor({ type: 'Z' })
+    const piece = new Piece(descriptor)
+    descriptor.origin.x = 8
+    expect(Object.getPrototypeOf(piece)).toBe(Piece.prototype)
+    expect(piece.toDescriptor()).toEqual({
+      roundId: 'round-1', index: 0, type: 'Z', origin: { x: 3, y: 0 }, rotation: 0,
+    })
+    const serialized = piece.toDescriptor()
+    serialized.origin.x = 6
+    expect(piece.toDescriptor().origin.x).toBe(3)
+  })
+
+  it('rejects an invalid type, identifier, index, spawn origin, or orientation', () => {
+    const invalidDescriptors = [
+      pieceDescriptor({ roundId: '' }),
+      pieceDescriptor({ index: -1 }),
+      pieceDescriptor({ index: 0.5 }),
+      pieceDescriptor({ type: 'Q' as PieceDescriptor['type'] }),
+      pieceDescriptor({ origin: { x: 4, y: 0 } }),
+      pieceDescriptor({ origin: { x: 3, y: 1 } }),
+      pieceDescriptor({ rotation: 1 }),
+    ]
+    for (const descriptor of invalidDescriptors) {
+      expect(() => new Piece(descriptor)).toThrow(DomainError)
+    }
+  })
+})
+
+describe('Game', () => {
+  it('keeps independent room state and exposes defensive membership and winner views', () => {
+    const red = new Game('red')
+    const blue = new Game('blue')
+    const aliceRed = player('red-alice', 'red')
+    const aliceBlue = player('blue-alice', 'blue')
+    red.addPlayer(aliceRed)
+    blue.addPlayer(aliceBlue)
+    expect(Object.getPrototypeOf(red)).toBe(Game.prototype)
+    expect(red.host).toBe(aliceRed)
+    expect(red.players).toEqual([aliceRed])
+    expect(blue.host).toBe(aliceBlue)
+    red.players.pop()
+    expect(red.players).toEqual([aliceRed])
+    expect(blue.players).toEqual([aliceBlue])
+    expect(() => red.addPlayer(aliceBlue)).toThrow(DomainError)
+  })
+
+  it('assigns the first member as host, allows duplicate display names, and rejects repeated membership', () => {
+    const game = new Game('red')
+    const first = player('p1', 'red', 'Same')
+    const second = player('p2', 'red', 'Same')
+    game.addPlayer(first)
+    game.addPlayer(second)
+    expect(game.host).toBe(first)
+    expect(first.host).toBe(true)
+    expect(second.host).toBe(false)
+    expectDomainError(() => game.addPlayer(first), 'ALREADY_JOINED')
+  })
+
+  it('migrates the host to the earliest joined survivor and reports membership errors', () => {
+    const game = new Game('red')
+    const first = player('p1')
+    const second = player('p2')
+    const third = player('p3')
+    game.addPlayer(first)
+    game.addPlayer(second)
+    game.addPlayer(third)
+    const nonHostDeparture = game.removePlayer('p3')
+    expect(nonHostDeparture.hostChanged).toBe(false)
+    expect(game.host).toBe(first)
+    const hostDeparture = game.removePlayer('p1')
+    expect(hostDeparture.hostChanged).toBe(true)
+    expect(game.host).toBe(second)
+    expect(game.players.map((member) => member.playerId)).toEqual(['p2'])
+    expect(game.removePlayer('p2').host).toBeNull()
+    expect(game.host).toBeNull()
+    expectDomainError(() => game.removePlayer('missing'), 'NOT_IN_ROOM')
+  })
+
+  it('enforces host-only lifecycle transitions and validates game-over winners', () => {
+    const game = new Game('red')
+    const host = player('host')
+    const guest = player('guest')
+    game.addPlayer(host)
+    game.addPlayer(guest)
+    expectDomainError(() => game.startRound('guest', 'round-1'), 'HOST_ONLY')
+    game.startRound('host', 'round-1')
+    expect(game.phase).toBe('running')
+    expect(game.roundId).toBe('round-1')
+    expectDomainError(() => game.finishRound('last_player', 'guest'), 'BAD_REQUEST')
+    expectDomainError(() => game.finishRound('last_player', 'host'), 'BAD_REQUEST')
+    expect(game.eliminatePlayer('guest')).toBe(true)
+    expect(game.eliminatePlayer('guest')).toBe(false)
+    expect(game.players).toContain(guest)
+    expect(game.players.find((member) => member.playerId === 'guest')?.active).toBe(false)
+    game.finishRound('last_player', 'host')
+    expect(game.phase).toBe('over')
+    expect(game.winner).toEqual({ playerId: 'host', playerName: 'Alice' })
+    const winnerView = game.winner
+    if (winnerView) winnerView.playerName = 'changed'
+    expect(game.winner?.playerName).toBe('Alice')
+    expectDomainError(() => game.startRound('host', 'round-2'), 'GAME_NOT_OVER')
+    expectDomainError(() => game.restartRound('guest', 'round-2'), 'HOST_ONLY')
+    expectDomainError(() => game.restartRound('host', 'round-1'), 'BAD_REQUEST')
+  })
+
+  it('accepts round end reasons only when active players and winner match', () => {
+    const solo = new Game('solo')
+    const alice = player('alice', 'solo')
+    solo.addPlayer(alice)
+    solo.startRound('alice', 'solo-1')
+    expectDomainError(() => solo.finishRound('no_active_players', null), 'BAD_REQUEST')
+    solo.eliminatePlayer('alice')
+    solo.finishRound('solo_top_out', null)
+    expect(solo.winner).toBeNull()
+
+    const empty = new Game('empty')
+    const bob = player('bob', 'empty')
+    empty.addPlayer(bob)
+    empty.startRound('bob', 'empty-1')
+    empty.eliminatePlayer('bob')
+    empty.finishRound('no_active_players', null)
+    expect(empty.phase).toBe('over')
+    expectDomainError(() => new Game('  '), 'BAD_REQUEST')
+  })
+
+  it('does not classify a multiplayer round as solo after a disconnect', () => {
+    const game = new Game('duo')
+    game.addPlayer(player('alice', 'duo'))
+    game.addPlayer(player('bob', 'duo', 'Bob'))
+    game.startRound('alice', 'duo-1')
+    game.removePlayer('alice')
+    game.eliminatePlayer('bob')
+    expectDomainError(() => game.finishRound('solo_top_out', null), 'BAD_REQUEST')
+    game.finishRound('no_active_players', null)
+    expect(game.phase).toBe('over')
+  })
+
+  it('locks membership while running and resets round state on restart', () => {
+    const game = new Game('red')
+    const host = player('host')
+    const guest = player('guest')
+    game.addPlayer(host)
+    game.addPlayer(guest)
+    game.startRound('host', 'round-1')
+    expectDomainError(() => game.addPlayer(player('late')), 'ROOM_LOCKED')
+    game.appendPiece(pieceDescriptor())
+    game.eliminatePlayer('guest')
+    game.finishRound('last_player', 'host')
+    const late = player('late')
+    game.addPlayer(late)
+    game.restartRound('host', 'round-2')
+    expect(game.phase).toBe('running')
+    expect(game.roundId).toBe('round-2')
+    expect(game.winner).toBeNull()
+    expect(game.pieceSequence).toEqual([])
+    expect(game.players.every((member) => member.active)).toBe(true)
+    expect(game.host).toBe(host)
+  })
+
+  it('stores a contiguous, round-scoped piece sequence without exposing its array', () => {
+    const game = new Game('red')
+    game.addPlayer(player('host'))
+    game.startRound('host', 'round-1')
+    const piece = game.appendPiece(pieceDescriptor())
+    expect(game.pieceAt(0)).toBe(piece)
+    expect(game.pieceAt(1)).toBeNull()
+    expectDomainError(() => game.pieceAt(-1), 'BAD_REQUEST')
+    expectDomainError(() => game.appendPiece(pieceDescriptor({ roundId: 'old-round', index: 1 })), 'ROUND_MISMATCH')
+    expectDomainError(() => game.appendPiece(pieceDescriptor({ index: 2 })), 'BAD_REQUEST')
+    game.pieceSequence.pop()
+    expect(game.pieceSequence).toHaveLength(1)
+    game.eliminatePlayer('host')
+    game.finishRound('solo_top_out', null)
+  })
+})

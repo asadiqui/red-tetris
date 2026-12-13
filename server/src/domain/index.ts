@@ -1,0 +1,6 @@
+export { DomainError } from './domain-error.js'
+export { Game } from './game.js'
+export type { PlayerDeparture } from './game.js'
+export { Piece } from './piece.js'
+export { Player } from './player.js'
+export type { PlayerOptions } from './player.js'

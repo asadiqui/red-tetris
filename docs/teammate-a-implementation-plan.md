@@ -100,6 +100,8 @@ The follow-up review added npm `engine-strict=true` so the declared Node/npm ran
 
 **Documentation:** Document the server domain exports and responsibilities in the root README or server package README.
 
+**Execution record (branch `feat/step2-server-domain-classes`):** Added prototype-backed `Player`, `Piece`, and `Game` exports under `server/src/domain/`, with a small `DomainError` carrying shared protocol error codes. Tests cover normalized identifiers, duplicate membership, isolated rooms, first host and earliest-joined migration, lifecycle/host checks, winner validity including a multiplayer disconnect/top-out edge case, defensive views, round reset, and piece descriptor validation/serialization. `npm run typecheck`, `npm test --workspace=@red-tetris/server` (16 tests), `npm run coverage --workspace=@red-tetris/server`, and `npm run build` passed on Node.js 26.14.0/npm 11.21.3. Server coverage: 95.23% statements, 100% functions, 96.73% lines, 88.97% branches. The first restricted-sandbox run of existing TCP smoke tests failed with `listen EPERM`; the full server test and coverage commands passed when rerun with local TCP access enabled. No board mechanics, randomizer, persistence, or Socket.IO handlers were added.
+
 ### Step 3 — Add room membership, host assignment, and host migration
 
 **Why / dependency:** The spec requires URL-addressed rooms, first-join host assignment, host migration, concurrent rooms, and a lock while a game is running (V.2.1).
