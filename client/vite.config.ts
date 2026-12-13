@@ -2,7 +2,6 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import tailwindcss from '@tailwindcss/vite'
 
-
 // Dev server forwards Socket.IO traffic to the game server.
 const SERVER_URL = process.env.VITE_SERVER_URL ?? 'http://localhost:3004'
 

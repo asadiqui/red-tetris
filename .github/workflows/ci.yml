@@ -40,6 +40,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # Fails if any client file is not formatted. Run `npm run format --workspace=client` to fix.
+      - name: Check client formatting
+        run: npm run format:check --workspace=client
+
       # Runs every package's tests and fails if a coverage threshold is missed.
       - name: Test with coverage
         run: npm run coverage
