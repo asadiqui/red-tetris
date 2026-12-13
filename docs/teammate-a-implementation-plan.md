@@ -81,6 +81,8 @@ The follow-up review added npm `engine-strict=true` so the declared Node/npm ran
 
 **Documentation:** Add package entry-point and type-check commands to the README. Link the shared type definitions to the relevant protocol sections.
 
+**Teammate A execution record (branch `feat/step1-server-protocol-types`):** PR #4 added the shared protocol types, positive examples, and negative compile fixtures. Step 0 connected `server/` to the shared workspace and arranged for shared declarations to build before the server. This step applies the shared `ClientToServerEvents` and `ServerToClientEvents` maps to the server's Socket.IO instance, so server event handlers and emissions will be checked against the shared contract. The client package is owned by Teammate B and was not changed; its import/integration remains B's responsibility. Runtime payload validation remains future server work and is not replaced by these compile-time types.
+
 ### Step 2 — Implement and unit-test the server domain classes
 
 **Why / dependency:** The specification requires prototype-based server OOP and at least Player, Piece, and Game classes (PDF IV). These classes support membership and lifecycle orchestration.
@@ -231,3 +233,75 @@ The follow-up review added npm `engine-strict=true` so the declared Node/npm ran
 - TypeScript module format, build/watch tooling, test runner, and package-to-package linking must be selected in Step 0 after verifying compatibility with the chosen React/client toolchain and Node runtime.
 - The frozen protocol already resolves wire event and payload ambiguities. Do not reopen those decisions during implementation.
 - Scoring, persistence, leaderboards, and room modes are optional bonus work, not mandatory requirements.
+
+
+## Deferred bonus track — Teammate A
+
+These steps are optional and outside the mandatory delivery. Start them only after all mandatory client and server requirements work end to end, peer-evaluation scenarios pass, and required coverage thresholds are met. Keep bonus implementation on separate feature branches. The PDF (VI) suggests scoring, persistence, and modes such as invisible pieces or increased gravity; it does not prescribe formulas, storage technology, API shapes, or mode rules. The work split assigns backend score calculation/validation, persistence, leaderboard endpoints, and room-level mode configuration to A. B owns scoring UI and client-side mode behavior.
+
+### Bonus A1 — Agree bonus rules and the client/server contract
+
+**Why / dependency:** Scoring and modes cross the client/server boundary. The mandatory wire contract is frozen, so agree and document bonus behavior before implementing either side.
+
+**Work:**
+
+- With B, define the score formula, contributing gameplay facts, who computes each fact, and how A validates submitted or derived scores. Do not infer a formula from mandatory rules.
+- Agree how a score is associated with a player and round, how duplicate or late submissions behave, and what identity can be trusted. A URL player name is not authentication.
+- Define the leaderboard scope and response shape, including stable ordering for ties. Choose the smallest query surface the client needs.
+- Agree supported mode identifiers/settings, defaults, bounds, selection permission and timing, and how selected settings reach B at round start. The PDF's examples are optional.
+- Record bonus-only event or payload additions as a jointly reviewed protocol change and update shared types and fixtures with B. Do not change the frozen mandatory contract unilaterally.
+- Choose persistence only after checking supported Node and deployment constraints. Do not add authentication or deployment infrastructure without a reason and agreement.
+
+**Acceptance / tests:** Both teammates can implement compatible stubs from fixtures covering a completed round, invalid score, duplicate submission, equal-score ordering, empty leaderboard, invalid mode settings, and mode settings in the round-start message. Mandatory fixtures remain unchanged unless both approve a versioned extension.
+
+**Dependencies / risks:** Requires Step 8 and B's participation. Formula, identity policy, endpoint, mode rules, and storage choice are open decisions, not official requirements. Do not start implementation while these or wire changes are unsettled.
+
+**Documentation:** Record accepted bonus rules and protocol changes in jointly owned protocol/type docs, linked from this plan. Keep mandatory and bonus behavior distinct.
+
+### Bonus A2 — Calculate, validate, and persist round scores
+
+**Why / dependency:** Implements A's assigned score handling and cross-session persistence after A1 settles scoring and submission rules.
+
+**Work:** Implement the agreed calculation/validation using trusted inputs; persist the agreed player/round record in the selected store; make recording idempotent; reject malformed, out-of-range, stale, or unauthorized submissions; and report storage failures without acknowledging an unsaved score. Keep the storage boundary small and server-owned.
+
+**Acceptance / tests:** Test formula examples, boundaries, malformed input, duplicate and stale submissions, the agreed identity rule, persistence across service instances/restarts as supported by the store, and storage failures. Mandatory behavior remains unaffected when bonus scoring is unused.
+
+**Dependencies / risks:** Bonus A1 and Step 8. Do not hard-code an unreviewed database or treat URL names as verified accounts.
+
+**Documentation:** Describe local storage setup, configuration, migrations if applicable, score semantics, and placeholder-only environment settings. Never commit secrets.
+
+### Bonus A3 — Expose a persistent leaderboard
+
+**Why / dependency:** Delivers A's assigned query surface using records from A2.
+
+**Work:** Implement the agreed HTTP or Socket.IO query; validate parameters; return a bounded, stable result; and handle empty, invalid-query, and storage-error cases without exposing storage details. Keep it independent of room membership. Client display remains B-owned.
+
+**Acceptance / tests:** Test empty storage, ordering, ties, query limits/invalid values, persisted results after a new service instance, and read failures. For HTTP, check status and content type; for Socket.IO, check typed acknowledgement envelopes.
+
+**Dependencies / risks:** Bonus A1 and A2. Use the jointly agreed transport, scope, tie order, and bounds.
+
+**Documentation:** Add endpoint/event and request/response examples to agreed API/protocol docs and the root README.
+
+### Bonus A4 — Configure and propagate room game modes
+
+**Why / dependency:** A owns room-level configuration; B owns visual and gameplay effects. Both need one shared mode description.
+
+**Work:** Implement server validation and the agreed permission/lifecycle rules; freeze settings at the agreed point and include them in the round-start notification; put mode identifiers/settings in jointly maintained shared types; reject unknown or invalid settings; retain mandatory default behavior when no mode is selected. Do not implement board mechanics on the server.
+
+**Acceptance / tests:** Test defaults, supported modes and bounds, unknown/invalid values, unauthorized or mistimed changes, identical settings for room members, room isolation, and default behavior. Coordinate an integration fixture with B that confirms the client receives and applies the setting.
+
+**Dependencies / risks:** Bonus A1 and Step 8. Invisible pieces and increased gravity are PDF examples, not required features. Any protocol change needs both teammates' agreement.
+
+**Documentation:** Document modes, defaults, validation, selection timing, and shared payload. Client effects belong in B's plan/docs.
+
+### Bonus A5 — Verify bonus integration without weakening the mandatory gate
+
+**Why / dependency:** Bonus features must not regress mandatory behavior or lower its quality bar.
+
+**Work:** Run mandatory install, typecheck, lint, test, build, integration, and coverage checks with bonus checks; exercise score-to-storage-to-leaderboard and mode-selection-to-round-start flows; test storage outage, malformed messages, retries, room isolation, and rounds ending before score recording; keep bonus changes on their feature branch until the mandatory gate passes.
+
+**Acceptance / verification:** Mandatory and bonus checks pass on the declared runtime, required coverage thresholds remain met, cross-package fixtures pass, and the default game is unchanged when bonus features are unused. Record actual commands and results before proposing merge.
+
+**Dependencies / risks:** A2–A4 and B's matching client work. Bonus-only tests do not prove mandatory scenarios still pass.
+
+**Documentation:** Record verified bonus setup, commands, and coverage without replacing or weakening the mandatory execution record.
