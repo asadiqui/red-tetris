@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint, test with coverage, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Node version comes from .nvmrc so CI and local development stay on the same runtime.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Show toolchain versions
+        run: node --version && npm --version
+
+      - name: Install
+        run: npm ci
+
+      # Builds shared/ first, then typechecks every package.
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Runs every package's tests and fails if a coverage threshold is missed.
+      - name: Test with coverage
+        run: npm run coverage
+
+      - name: Build
+        run: npm run build
