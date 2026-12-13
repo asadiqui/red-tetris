@@ -33,6 +33,8 @@ From the repository root:
 - `npm run clean` — removes each package's generated `dist/` and `coverage/` directories.
 - `npm run dev:server` and `npm run dev:client` — start the server and Vite client.
 
+GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
+
 The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). The server listens on `PORT` (default 3004); `/health` returns a minimal readiness response. The client dev server proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).
 
 ## Ownership and constraints
