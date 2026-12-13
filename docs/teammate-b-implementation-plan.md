@@ -29,7 +29,7 @@ Complete each step and its acceptance checks before starting the next. For every
 **Work:**
 
 - Agreed split: B creates the client/ package manifest and tooling, A creates the server/ one. Still to agree with A: who creates the shared/ manifest, how client and server link to shared/, the Node and npm versions, and the client build output directory that the server will serve.
-- Proposed client toolchain, to confirm with A: Vite, React 18, TypeScript with `strict: true`, Vitest with the V8 coverage provider, Testing Library with jsdom, and Redux with react-redux. Reconsider if A's Step 0 verification finds an incompatibility.
+- Client toolchain, confirmed by A's Step 0 verification (PR #13): Vite, React 19, TypeScript with `strict: true`, Vitest with the V8 coverage provider, Testing Library with jsdom, and Redux with react-redux.
 - Add package scripts for dev, typecheck, production build, test and coverage. Set Vitest coverage thresholds to 70% statements, functions and lines and 50% branches.
 - Enforce the graded rules with lint: forbid `ThisExpression` in client source (allowing the single file that defines custom `Error` subclasses), and forbid the `table`, `canvas` and `svg` elements.
 - Configure the dev server so the client can reach the Socket.IO server (proxy or explicit URL). Production serves the built bundle from the same origin as the server.
@@ -168,7 +168,6 @@ Complete each step and its acceptance checks before starting the next. For every
 
 ## Decisions deliberately left open
 
-- Client toolchain details (Vite, Vitest, lint setup) pending A's Step 0 verification.
 - Plain Redux with thunks versus Redux Toolkit.
 - Rotation wall-kick behavior beyond "reject colliding rotations".
 - The drop interval and keyboard auto-repeat handling.
@@ -177,4 +176,12 @@ Complete each step and its acceptance checks before starting the next. For every
 
 ## Execution log
 
-Record each step's actual commands, results and date here after it has been verified. No steps have been run yet.
+Record each step's actual commands, results and date here after it has been verified.
+
+### Step 0 — 2026-12-13
+
+Verified on Node 26.14.0 and npm 11.21.3 after A's workspace bootstrap (PR #13) merged. From the repository root: `npm install`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run build` and `npm run coverage --workspace=client` all passed. Coverage thresholds are 70% statements, functions and lines and 50% branches. ESLint rejects `this`, `<table>`, `<canvas>` and `<svg>` in client source, and allows `this` only in files named `errors.ts`. Lint does not inspect CSS, so a data-URI SVG background must be caught in review. The dev server proxies `/socket.io` to `VITE_SERVER_URL`, default `http://localhost:3004`, which matches the server's default `PORT`.
+
+### Step 1 — 2026-12-13
+
+Added `client/src/engine/shapes.ts` (the 28 shapes, `shapeCells`, `rotateClockwise`), `ActivePiece` and `CellOffset` in `types.ts`, and the frame, spawn and cell constants in `constants.ts`. `PieceType`, `Rotation` and `PieceDescriptor` are re-exported from `@red-tetris/shared`, not redeclared. `shapes.test.ts` checks four distinct cells per state, the 4×4 frame, clockwise rotation inside a 4×4 box for I and a 3×3 box for J, L, S, T and Z, a fixed O, the spawn orientations from the subject's figure, spawn inside the 10×20 field and frozen data. `npm run typecheck`, `npm run lint`, `npm test` (client 44 tests), `npm run build` and `npm run coverage --workspace=client` (100% statements, functions and lines, 75% branches) passed.

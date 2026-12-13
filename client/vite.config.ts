@@ -4,7 +4,6 @@ import tailwindcss from '@tailwindcss/vite'
 
 
 // Dev server forwards Socket.IO traffic to the game server.
-// The port is a placeholder until it is agreed with Teammate A.
 const SERVER_URL = process.env.VITE_SERVER_URL ?? 'http://localhost:3004'
 
 // https://vite.dev/config/
