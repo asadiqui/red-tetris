@@ -3,8 +3,10 @@ import type {
   AckFailure,
   ClientToServerEvents,
   GameOverPayload,
+  LineClearCount,
   PieceRequestData,
   PieceType,
+  Spectrum,
   RoomJoinData,
   ServerToClientEvents,
 } from '@red-tetris/shared'
@@ -62,6 +64,8 @@ export function registerRoomHandlers(
 ): void {
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
+  const spectrumSequences = new WeakMap<Game, Map<string, number>>()
+  const lineClearPenaltyCounts = new WeakMap<Game, Map<string, number>>()
 
   io.on('connection', (socket: ServerSocket) => {
     const requests = new Map<string, RequestCacheEntry>()
@@ -174,6 +178,8 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const roundId = createRoundId()
         game.startRound(player.playerId, roundId)
+        spectrumSequences.set(game, new Map())
+        lineClearPenaltyCounts.set(game, new Map())
         const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
         io.to(transportRoom(game.room)).emit('game:started', data)
         return { ok: true, data }
@@ -187,6 +193,8 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const roundId = createRoundId()
         game.restartRound(player.playerId, roundId)
+        spectrumSequences.set(game, new Map())
+        lineClearPenaltyCounts.set(game, new Map())
         const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
         io.to(transportRoom(game.room)).emit('game:restarted', data)
         return { ok: true, data }
@@ -251,6 +259,90 @@ export function registerRoomHandlers(
       } catch (error) {
         ack(failure(error))
       }
+    })
+
+    socket.on('spectrum:update', (payload, ack) => {
+      runCommand('spectrum:update', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        validateOpaqueId(payload.roundId, 'roundId')
+        if (!Number.isSafeInteger(payload.sequence) || payload.sequence < 1) {
+          throw new DomainError('BAD_REQUEST', 'sequence must be a positive safe integer')
+        }
+        if (!Array.isArray(payload.heights) || payload.heights.length !== 10
+          || Array.from(payload.heights).some((height) => !Number.isInteger(height) || height < 0 || height > 20)) {
+          throw new DomainError('INVALID_SPECTRUM', 'Spectrum must contain ten integer heights from 0 through 20')
+        }
+        if (game.phase !== 'running' || game.roundId === null) {
+          throw new DomainError('GAME_NOT_RUNNING', 'Spectrum can only be updated during a running round')
+        }
+        if (game.roundId !== payload.roundId) {
+          throw new DomainError('ROUND_MISMATCH', 'Spectrum belongs to a different round')
+        }
+        if (!player.active) throw new DomainError('PLAYER_NOT_ACTIVE', 'Eliminated players cannot publish a spectrum')
+
+        const sequences = spectrumSequences.get(game) ?? new Map<string, number>()
+        const previousSequence = sequences.get(player.playerId) ?? 0
+        if (payload.sequence <= previousSequence) {
+          return { ok: true, data: { ignored: true as const } }
+        }
+        sequences.set(player.playerId, payload.sequence)
+        spectrumSequences.set(game, sequences)
+        socket.to(transportRoom(game.room)).emit('spectrum:updated', {
+          roundId: payload.roundId,
+          ...player.toSummary(),
+          sequence: payload.sequence,
+          heights: [...payload.heights] as unknown as Spectrum,
+        })
+        return { ok: true, data: {} }
+      })
+    })
+
+    socket.on('game:linesCleared', (payload, ack) => {
+      runCommand('game:linesCleared', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        validateOpaqueId(payload.roundId, 'roundId')
+        validateOpaqueId(payload.eventId, 'eventId')
+        if (!Number.isInteger(payload.count) || payload.count < 1 || payload.count > 4) {
+          throw new DomainError('INVALID_LINE_COUNT', 'Cleared line count must be an integer from 1 through 4')
+        }
+        const eventKey = JSON.stringify([player.playerId, payload.eventId])
+        const eventResults = lineClearPenaltyCounts.get(game) ?? new Map<string, number>()
+        if (game.phase !== 'running' || game.roundId === null) {
+          const previousPenaltyCount = game.roundId === payload.roundId ? eventResults.get(eventKey) : undefined
+          if (previousPenaltyCount !== undefined) {
+            return { ok: true, data: { penaltyCount: previousPenaltyCount } }
+          }
+          throw new DomainError('GAME_NOT_RUNNING', 'Lines can only be reported during a running round')
+        }
+        if (game.roundId !== payload.roundId) {
+          throw new DomainError('ROUND_MISMATCH', 'Line clear belongs to a different round')
+        }
+        const previousPenaltyCount = eventResults.get(eventKey)
+        if (previousPenaltyCount !== undefined) {
+          return { ok: true, data: { penaltyCount: previousPenaltyCount } }
+        }
+        if (!player.active) throw new DomainError('PLAYER_NOT_ACTIVE', 'Eliminated players cannot report line clears')
+
+        const penaltyCount = Math.max(0, (payload.count as LineClearCount) - 1)
+        eventResults.set(eventKey, penaltyCount)
+        lineClearPenaltyCounts.set(game, eventResults)
+        if (penaltyCount > 0) {
+          for (const [socketId, recipient] of memberships) {
+            if (recipient.game !== game || !recipient.player.active || recipient.player === player) continue
+            io.to(socketId).emit('penalty:received', {
+              roundId: payload.roundId,
+              fromPlayerId: player.playerId,
+              count: penaltyCount,
+              indestructible: true,
+            })
+          }
+        }
+        return { ok: true, data: { penaltyCount } }
+      })
     })
 
     socket.on('player:topOut', (payload, ack) => {

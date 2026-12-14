@@ -206,9 +206,28 @@ The frozen protocol requires rejecting an “unreasonably far” index but does 
 
 **Acceptance / tests:** Cover valid and malformed spectra, stale and newer sequences, sender exclusion, room isolation, round resets, line counts 1–4, zero-penalty behavior, opponent targeting, eliminated recipients, stale rounds, invalid senders, and duplicate event IDs.
 
+| Event and state | Expected result |
+|---|---|
+| Either command from a socket without membership | `NOT_IN_ROOM`; no room state changes. |
+| Missing/invalid `requestId`, `roundId`, `sequence`, or `eventId` | `BAD_REQUEST`; no state changes. |
+| Spectrum has anything other than ten integer heights in 0–20 | `INVALID_SPECTRUM`; no update or relay. |
+| Line-clear count is not an integer from 1 through 4 | `INVALID_LINE_COUNT`; no event is recorded or penalty sent. |
+| Structurally valid event outside a running round | `GAME_NOT_RUNNING`. |
+| Running round but stale/unknown `roundId` | `ROUND_MISMATCH`; no update or penalty. |
+| Current-round spectrum sequence is equal to or below the player's last accepted sequence | Success `{ ignored: true }`; do not relay. |
+| Current-round spectrum sequence is newer | Store sequence and relay payload to other room members, excluding sender; success data is empty because accepted-update data is unspecified by the protocol. |
+| New current-round spectrum or line-clear event from an eliminated member | `PLAYER_NOT_ACTIVE`; no relay or penalty. |
+| Current-round line-clear event ID was already accepted for this player | Return its original `{ penaltyCount }`; do not send another penalty, even if a retry uses a different request ID or arrives after elimination/game-over in that same round. |
+| New line-clear count is 1 | Store event and return `{ penaltyCount: 0 }`; send no penalty event. |
+| New line-clear count is 2–4 | Store event and return `{ penaltyCount: count - 1 }`; send that many indestructible rows to every other active room member, never sender/eliminated members. |
+
+Both commands validate membership and required payload shape first. Spectrum updates then require a running phase, current round, and active player. Line clears validate count, then check phase, round, and active player; a previously accepted event ID in the current round returns its stored result before phase/active checks, including after that round ends. Count is validated before deduplication. This preserves retry behavior without repeating a penalty.
+
 **Dependencies / risks:** The server accepts the client-reported line-clear/top-out facts according to the frozen protocol; it does not reproduce board state to adjudicate them. Do not calculate the spectrum or insert rows server-side.
 
 **Documentation:** Document only tested server relay behavior and link to the protocol payload sections.
+
+**Execution record (branch `feat/step6-spectrum-penalties`, stacked on Step 5):** Added validated `spectrum:update` and `game:linesCleared` handlers in `server/src/rooms.ts`. Accepted spectra relay only to peers in the sender's room; stale sequences return `{ ignored: true }`, and sequence state resets on start/restart. The server validates client-reported line clears, returns `max(0, count - 1)`, records event IDs per player/round, and targets only active opponents; duplicate event IDs return the stored acknowledgement without resending penalties. Added integration tests for malformed/sparse spectra, sequence ordering/reset, sender and room isolation, count boundaries 1–4, n-minus-one routing, eliminated recipients, deduplication across request IDs and game-over, and stale rounds. `README.md` documents the server ownership boundary and protocol sections. `docs/protocol.md`, shared types, and client code were not changed. On Node.js 26.14.0/npm 11.21.3, `npm ci`, `npm run typecheck`, `npm test` (173 client and 34 server tests), `npm run lint`, `npm run format:check --workspace=client`, `npm run build`, `npm run coverage`, and `git diff --check` passed. Server coverage: 94.29% statements, 93.28% branches, 98.71% functions, and 95.38% lines. Server integration tests and coverage required loopback TCP access and passed with it enabled.
 
 ### Step 7 — Connect Socket.IO to HTTP and serve the SPA
 
