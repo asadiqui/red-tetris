@@ -4,7 +4,7 @@ Red Tetris is a two-person, browser-based multiplayer Tetris project. The offici
 
 ## Current state
 
-The repository uses npm workspaces for the client, server, and shared protocol package. The client has a minimal React/Vite demo owned by Teammate B; the server bootstrap is intentionally a health endpoint and Socket.IO runner, with game behavior to be implemented in later steps.
+The repository uses npm workspaces for the client, server, and shared protocol package. The client has a minimal React/Vite demo owned by Teammate B. The server bootstrap remains a health endpoint and Socket.IO runner; Step 2 adds the isolated server domain model, which later steps will connect to transport handlers.
 
 The frozen client/server event contract remains in docs/protocol.md. It was preserved without changes during the reset.
 
