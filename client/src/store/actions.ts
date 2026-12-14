@@ -1,0 +1,43 @@
+import { createAction } from '@reduxjs/toolkit'
+import type {
+  AckFailure,
+  GameOverPayload,
+  GameRoundData,
+  PenaltyReceivedPayload,
+  PieceRequestData,
+  PlayerEliminatedPayload,
+  RoomHostChangedPayload,
+  RoomJoinData,
+  RoomJoinPayload,
+  RoomPlayerJoinedPayload,
+  RoomPlayerLeftPayload,
+  SpectrumUpdatedPayload,
+} from '@red-tetris/shared'
+
+export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected'
+export type ClientError = AckFailure['error']
+
+export const connectionChanged = createAction<ConnectionStatus>('session/connectionChanged')
+export const joinRequested =
+  createAction<Omit<RoomJoinPayload, 'requestId'>>('session/joinRequested')
+export const joinSucceeded = createAction<RoomJoinData>('session/joinSucceeded')
+export const joinFailed = createAction<ClientError>('session/joinFailed')
+export const playerJoined = createAction<RoomPlayerJoinedPayload>('session/playerJoined')
+export const playerLeft = createAction<RoomPlayerLeftPayload>('session/playerLeft')
+export const hostChanged = createAction<RoomHostChangedPayload>('session/hostChanged')
+export const spectrumUpdated = createAction<SpectrumUpdatedPayload>('session/spectrumUpdated')
+export const playerEliminated = createAction<PlayerEliminatedPayload>('session/playerEliminated')
+export const errorReported = createAction<ClientError>('session/errorReported')
+
+export const roundStarted = createAction<GameRoundData>('round/started')
+export const gameOver = createAction<GameOverPayload>('round/over')
+
+export const piecesReceived = createAction<PieceRequestData>('play/piecesReceived')
+export const spawnNext = createAction('play/spawnNext')
+export const movedLeft = createAction('play/movedLeft')
+export const movedRight = createAction('play/movedRight')
+export const rotated = createAction('play/rotated')
+export const ticked = createAction('play/ticked')
+export const hardDropped = createAction('play/hardDropped')
+export const penaltyReceived = createAction<PenaltyReceivedPayload>('play/penaltyReceived')
+export const spectrumPublished = createAction('play/spectrumPublished')

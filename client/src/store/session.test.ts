@@ -1,0 +1,270 @@
+import type { RoomJoinData, Spectrum } from '@red-tetris/shared'
+import { describe, expect, it } from 'vitest'
+import { deepFreeze } from '../test/boardArt'
+import {
+  connectionChanged,
+  errorReported,
+  gameOver,
+  hostChanged,
+  joinFailed,
+  joinRequested,
+  joinSucceeded,
+  playerEliminated,
+  playerJoined,
+  playerLeft,
+  roundStarted,
+  spectrumUpdated,
+} from './actions'
+import { initialSessionState, sessionReducer, ZERO_SPECTRUM, type SessionState } from './session'
+
+const ROUND = 'round-1'
+const HEIGHTS: Spectrum = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+const joinData: RoomJoinData = {
+  room: 'red',
+  player: { playerId: 'me', playerName: 'Alice', host: false, active: true },
+  phase: 'waiting',
+  roundId: null,
+  players: [
+    { playerId: 'bob', playerName: 'Bob', host: true, active: true, spectrum: null },
+    { playerId: 'me', playerName: 'Alice', host: false, active: true, spectrum: HEIGHTS },
+  ],
+}
+
+const joined = (): SessionState =>
+  sessionReducer(
+    sessionReducer(initialSessionState, joinRequested({ room: 'red', playerName: 'Alice' })),
+    joinSucceeded(joinData),
+  )
+
+const running = (): SessionState =>
+  sessionReducer(
+    joined(),
+    roundStarted({
+      roundId: ROUND,
+      players: [
+        { playerId: 'bob', playerName: 'Bob' },
+        { playerId: 'me', playerName: 'Alice' },
+      ],
+    }),
+  )
+
+const player = (state: SessionState, playerId: string) =>
+  state.players.find((member) => member.playerId === playerId)
+
+describe('connection and joining', () => {
+  it('tracks the connection status', () => {
+    expect(sessionReducer(initialSessionState, connectionChanged('connected')).connection).toBe(
+      'connected',
+    )
+  })
+
+  it('moves to joining when a join is requested', () => {
+    const state = sessionReducer(
+      initialSessionState,
+      joinRequested({ room: 'red', playerName: 'Alice' }),
+    )
+    expect(state.phase).toBe('joining')
+    expect(state.room).toBe('red')
+  })
+
+  it('stores identity, phase and players from the join acknowledgement', () => {
+    const state = joined()
+    expect(state.phase).toBe('waiting')
+    expect(state.playerId).toBe('me')
+    expect(state.room).toBe('red')
+    expect(state.players.map((member) => member.playerId)).toEqual(['bob', 'me'])
+  })
+
+  it('renders a null spectrum as ten zeros', () => {
+    const state = joined()
+    expect(player(state, 'bob')?.spectrum).toEqual(ZERO_SPECTRUM)
+    expect(player(state, 'me')?.spectrum).toEqual(HEIGHTS)
+  })
+
+  it('moves to locked when the room is running', () => {
+    const error = { code: 'ROOM_LOCKED' as const, message: 'Round in progress' }
+    const state = sessionReducer(initialSessionState, joinFailed(error))
+    expect(state.phase).toBe('locked')
+    expect(state.lastError).toEqual(error)
+  })
+
+  it('moves to error for any other join failure', () => {
+    const error = { code: 'BAD_REQUEST' as const, message: 'Bad name' }
+    expect(sessionReducer(initialSessionState, joinFailed(error)).phase).toBe('error')
+  })
+})
+
+describe('room membership', () => {
+  it('adds a joining player with an empty spectrum', () => {
+    const state = sessionReducer(
+      joined(),
+      playerJoined({
+        player: { playerId: 'carol', playerName: 'Carol', host: false, active: true },
+      }),
+    )
+    expect(player(state, 'carol')?.spectrum).toEqual(ZERO_SPECTRUM)
+  })
+
+  it('ignores a join notification for a known player', () => {
+    const state = joined()
+    const again = playerJoined({
+      player: { playerId: 'bob', playerName: 'Bob', host: true, active: true },
+    })
+    expect(sessionReducer(state, again)).toBe(state)
+  })
+
+  it('removes a player who left', () => {
+    const state = sessionReducer(
+      joined(),
+      playerLeft({ playerId: 'bob', playerName: 'Bob', reason: 'disconnect' }),
+    )
+    expect(state.players.map((member) => member.playerId)).toEqual(['me'])
+  })
+
+  it('moves the host flag to the new host', () => {
+    const state = sessionReducer(joined(), hostChanged({ playerId: 'me', playerName: 'Alice' }))
+    expect(player(state, 'me')?.host).toBe(true)
+    expect(player(state, 'bob')?.host).toBe(false)
+  })
+})
+
+describe('roundStarted', () => {
+  it('starts the round and resets every spectrum to zeros', () => {
+    const state = running()
+    expect(state.phase).toBe('running')
+    expect(state.roundId).toBe(ROUND)
+    expect(state.players.every((member) => member.spectrum === ZERO_SPECTRUM)).toBe(true)
+  })
+
+  it('marks only the players in the round as active', () => {
+    const state = sessionReducer(
+      joined(),
+      roundStarted({ roundId: ROUND, players: [{ playerId: 'me', playerName: 'Alice' }] }),
+    )
+    expect(player(state, 'me')?.active).toBe(true)
+    expect(player(state, 'bob')?.active).toBe(false)
+  })
+
+  it('clears the previous winner', () => {
+    const over = sessionReducer(
+      running(),
+      gameOver({
+        roundId: ROUND,
+        reason: 'last_player',
+        winner: { playerId: 'me', playerName: 'Alice' },
+      }),
+    )
+    const restarted = sessionReducer(over, roundStarted({ roundId: 'round-2', players: [] }))
+    expect(restarted.winner).toBeNull()
+    expect(restarted.gameOverReason).toBeNull()
+  })
+})
+
+describe('round notifications', () => {
+  it('stores an opponent spectrum for the current round', () => {
+    const state = sessionReducer(
+      running(),
+      spectrumUpdated({
+        roundId: ROUND,
+        playerId: 'bob',
+        playerName: 'Bob',
+        sequence: 1,
+        heights: HEIGHTS,
+      }),
+    )
+    expect(player(state, 'bob')?.spectrum).toEqual(HEIGHTS)
+  })
+
+  it('ignores a spectrum from another round', () => {
+    const state = running()
+    const stale = spectrumUpdated({
+      roundId: 'old',
+      playerId: 'bob',
+      playerName: 'Bob',
+      sequence: 1,
+      heights: HEIGHTS,
+    })
+    expect(sessionReducer(state, stale)).toBe(state)
+  })
+
+  it('marks an eliminated player inactive', () => {
+    const state = sessionReducer(
+      running(),
+      playerEliminated({ roundId: ROUND, playerId: 'bob', playerName: 'Bob', reason: 'top_out' }),
+    )
+    expect(player(state, 'bob')?.active).toBe(false)
+  })
+
+  it('ignores an elimination from another round', () => {
+    const state = running()
+    const stale = playerEliminated({
+      roundId: 'old',
+      playerId: 'bob',
+      playerName: 'Bob',
+      reason: 'top_out',
+    })
+    expect(sessionReducer(state, stale)).toBe(state)
+  })
+
+  it('ends the round with the winner and reason', () => {
+    const winner = { playerId: 'me', playerName: 'Alice' }
+    const state = sessionReducer(
+      running(),
+      gameOver({ roundId: ROUND, reason: 'last_player', winner }),
+    )
+    expect(state.phase).toBe('over')
+    expect(state.winner).toEqual(winner)
+    expect(state.gameOverReason).toBe('last_player')
+  })
+
+  it('ignores a game over from another round', () => {
+    const state = running()
+    expect(
+      sessionReducer(state, gameOver({ roundId: 'old', reason: 'solo_top_out', winner: null })),
+    ).toBe(state)
+  })
+})
+
+describe('errorReported', () => {
+  it('keeps the last command error without changing the phase', () => {
+    const error = { code: 'HOST_ONLY' as const, message: 'Only the host can start' }
+    const state = sessionReducer(joined(), errorReported(error))
+    expect(state.lastError).toEqual(error)
+    expect(state.phase).toBe('waiting')
+  })
+})
+
+describe('sessionReducer', () => {
+  it('starts from the initial state', () => {
+    expect(sessionReducer(undefined, { type: 'unknown' })).toBe(initialSessionState)
+  })
+
+  it('never mutates the previous state', () => {
+    const state = deepFreeze(running())
+    const actions = [
+      connectionChanged('disconnected'),
+      playerJoined({
+        player: { playerId: 'carol', playerName: 'Carol', host: false, active: true },
+      }),
+      hostChanged({ playerId: 'me', playerName: 'Alice' }),
+      spectrumUpdated({
+        roundId: ROUND,
+        playerId: 'bob',
+        playerName: 'Bob',
+        sequence: 2,
+        heights: HEIGHTS,
+      }),
+      playerEliminated({ roundId: ROUND, playerId: 'bob', playerName: 'Bob', reason: 'top_out' }),
+      gameOver({
+        roundId: ROUND,
+        reason: 'last_player',
+        winner: { playerId: 'me', playerName: 'Alice' },
+      }),
+      playerLeft({ playerId: 'bob', playerName: 'Bob', reason: 'leave' }),
+      errorReported({ code: 'BAD_REQUEST', message: 'x' }),
+      roundStarted({ roundId: 'round-2', players: [] }),
+    ]
+    expect(() => actions.reduce(sessionReducer, state)).not.toThrow()
+  })
+})
