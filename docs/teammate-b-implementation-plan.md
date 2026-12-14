@@ -168,7 +168,6 @@ Complete each step and its acceptance checks before starting the next. For every
 
 ## Decisions deliberately left open
 
-- Plain Redux with thunks versus Redux Toolkit.
 - Rotation wall-kick behavior beyond "reject colliding rotations".
 - The drop interval and keyboard auto-repeat handling.
 - The method for generating `requestId` and `eventId` values (counter or UUID).
@@ -189,3 +188,7 @@ Added `client/src/engine/shapes.ts` (the 28 shapes, `shapeCells`, `rotateClockwi
 ### Step 2 — 2026-12-13
 
 Added `client/src/engine/board.ts` (`createBoard`, `pieceCells`, `collides`, `lockPiece`, `clearLines`, `addPenaltyRows`, `spectrum`) and `client/src/engine/piece.ts` (`spawnPiece`, `canSpawn`, `tryMove`, `tryRotate`, `isResting`, `groundedAfterMove`, `tick`, `hardDrop`), with the test helper `client/src/test/boardArt.ts`. Decisions: rotation has no wall kick and a colliding rotation is refused; a move or rotation that would collide returns `null`; a piece locks on the tick after it first rests, and a move or rotation that frees it clears `grounded`; `addPenaltyRows` throws `RangeError` for a negative or non-integer count. The rules are documented in `client/src/engine/README.md`. Tests cover walls, floor, pile, rotation near walls, 1–4 and non-adjacent clears, indestructible penalty rows, penalty insertion with and without overflow, spectrum cases, last-moment slide and rotation, hard drop, and deep-frozen inputs. `npm run typecheck`, `npm run lint`, `npm test` (client 118 tests), `npm run build` and `npm run coverage --workspace=client` (100% statements, functions and lines, 96.77% branches) passed.
+
+### Step 3 — 2026-12-14
+
+Decision: Redux Toolkit. It provides `configureStore`, typed `createAction` actions and the development serializability and immutability checks. The reducers are plain functions rather than `createSlice` with Immer, so they return new state like the engine and are tested on deep-frozen state. Added `client/src/store/` with `actions.ts`, `session.ts` (connection, room, players with spectrums, phase, round, winner, last error), `play.ts` (board, piece, piece buffer and next request index, penalty queue, spectrum sequence, last clear count, top-out and round-over flags) and `store.ts` (`makeStore`). The state shape and action list are in `client/src/store/README.md`. Tests cover every action, including: round start resetting the board, buffer, spectrum sequence, penalty queue and opponent spectrums; spawning from the buffer with queued penalties; lock then clear; top-out set once; ignoring stale-round notifications and penalties after top-out or game over; and a solo round through the real store. `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm test` (client 173 tests), `npm run build` and `npm run coverage --workspace=client` passed; the store files have full coverage.
