@@ -18,7 +18,7 @@ export function Board({ board }: BoardProps) {
           <div
             key={`${y}-${x}`}
             data-cell={cell}
-            className={`aspect-[4/3] select-none text-center font-mono text-xs leading-none flex items-center justify-center ${CELL_STYLE[cell].className}`}
+            className={`aspect-4/3 select-none text-center font-mono text-xs leading-none flex items-center justify-center ${CELL_STYLE[cell].className}`}
           >
             {CELL_STYLE[cell].glyph}
           </div>

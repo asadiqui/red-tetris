@@ -54,3 +54,7 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `spectrumPublished()`                       | play: increments `spectrumSequence`                                                                                                                                                                                           |
 
 Every notification for one round (`spectrumUpdated`, `playerEliminated`, `gameOver`, `penaltyReceived`, `piecesReceived`) is ignored if its `roundId` is not the current one. Moves, ticks, drops and spawns do nothing after a top-out or game over.
+
+## Selectors
+
+`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece.

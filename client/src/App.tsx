@@ -1,11 +1,15 @@
-import { Board } from './components/Board'
-import { sampleBoard } from './demo/sampleBoard'
+import { OfflineGame } from './components/OfflineGame'
+import type { PieceSource } from './game/pieceSource'
 
-function App() {
+type AppProps = {
+  readonly pieceSource: PieceSource
+}
+
+function App({ pieceSource }: AppProps) {
   return (
     <main className="flex min-h-screen flex-col items-center gap-4 p-4">
       <h1 className="text-lg text-crt-accent">Red tetris</h1>
-      <Board board={sampleBoard()} />
+      <OfflineGame pieceSource={pieceSource} />
     </main>
   )
 }
