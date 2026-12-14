@@ -4,7 +4,10 @@ import { Server } from 'socket.io'
 import type { ClientToServerEvents, ServerToClientEvents } from '@red-tetris/shared'
 import { registerRoomHandlers } from './rooms.js'
 
-export function createGameServer(createPlayerId: () => string = randomUUID) {
+export function createGameServer(
+  createPlayerId: () => string = randomUUID,
+  createRoundId: () => string = randomUUID,
+) {
   const httpServer = createServer((request, response) => {
     if (request.url === '/health') {
       response.writeHead(200, { 'content-type': 'application/json' })
@@ -15,7 +18,7 @@ export function createGameServer(createPlayerId: () => string = randomUUID) {
     response.end('Not found')
   })
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { serveClient: false })
-  registerRoomHandlers(io, createPlayerId)
+  registerRoomHandlers(io, createPlayerId, createRoundId)
   return { httpServer, io }
 }
 
