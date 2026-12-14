@@ -176,9 +176,22 @@ For every command, retrying an identical `requestId` replays the original acknow
 
 **Acceptance / tests:** Cover requests from multiple players at different times and orders, partial/overlapping batches, sequence extension, invalid counts/indices/rounds, sequence reset on restart, and isolation between rooms. Assert identical descriptors by index.
 
+| Input/state | Expected result |
+|---|---|
+| Socket has no room membership | `NOT_IN_ROOM`; no sequence is created. |
+| Payload is not an object, `roundId` is empty/invalid, `fromIndex` is not a non-negative safe integer, or `count` is not an integer from 1 through 16 | `BAD_REQUEST`; no sequence is changed. |
+| Valid request while the room is not `running` | `GAME_NOT_RUNNING`. |
+| Valid request in a running room with a stale or unknown `roundId` | `ROUND_MISMATCH`; no sequence is changed. |
+| Current round, valid range, and `fromIndex` no more than 64 beyond the current cached end | Extend through `fromIndex + count - 1` if needed; acknowledge exactly that range using cached descriptors. |
+| Current round, valid count, but `fromIndex` is more than 64 past the current cached end or the requested end is not a safe integer | `BAD_REQUEST`; no unbounded allocation. |
+
+The frozen protocol requires rejecting an “unreasonably far” index but does not set a numeric threshold. The 64-index lookahead bound is a server implementation choice; it bounds one request's gap while allowing the sequence to grow over a long round.
+
 **Dependencies / risks:** No board or random shape mechanics belong on the server. Do not impose cross-round deterministic seeding absent a shared decision.
 
 **Documentation:** Explain the sequence service entry point and verified request examples; do not alter docs/protocol.md.
+
+**Execution record (branch `feat/step5-piece-sequence`, stacked on Step 4):** Added a `piece:request` Socket.IO handler in `server/src/rooms.ts`. The handler validates membership, payload fields, running phase, round identity, count, index arithmetic, and the 64-index lookahead bound. It extends the `Game`'s existing per-round `Piece` cache using a minimal random type picker, and returns immutable descriptors by index; `Game` clears this sequence on its existing start/restart transition. The picker can be injected through `createGameServer` for deterministic transport fixtures. Tests cover the section 7 two-player timing example (`O`, then `I`), overlapping and later batches, extension, invalid input, lookahead boundary, room/round separation, and fresh sequence on restart. `README.md` documents the handler, sample request/acknowledgement, and the chosen bound. `docs/protocol.md`, shared types, and client code were not changed. On Node.js 26.14.0/npm 11.21.3, `npm run typecheck`, `npm test` (173 client and 30 server tests), `npm run lint`, `npm run build`, and `npm run coverage` passed. Server coverage: 93.02% statements, 91.66% branches, 98.63% functions, and 94.54% lines. Server integration tests and coverage required loopback TCP access and passed with it enabled.
 
 ### Step 6 — Relay spectra and route penalty lines
 

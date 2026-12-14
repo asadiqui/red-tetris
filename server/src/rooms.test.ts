@@ -5,6 +5,8 @@ import type {
   ClientToServerEvents,
   GameOverPayload,
   GameRoundData,
+  PieceRequestData,
+  PieceRequestPayload,
   PlayerEliminatedPayload,
   RoomJoinData,
   RoomLeaveData,
@@ -54,6 +56,10 @@ function topOut(socket: TestClient, requestId: string, roundId: string, eventId:
   return new Promise<Ack<TopOutData>>((resolve) => socket.emit('player:topOut', { requestId, roundId, eventId }, resolve))
 }
 
+function requestPieces(socket: TestClient, payload: unknown) {
+  return new Promise<Ack<PieceRequestData>>((resolve) => socket.emit('piece:request', payload as PieceRequestPayload, resolve))
+}
+
 describe('Socket.IO room membership', () => {
   let clients: TestClient[] = []
   let currentServer: ReturnType<typeof createGameServer> | undefined
@@ -71,7 +77,13 @@ describe('Socket.IO room membership', () => {
   async function setup() {
     let id = 0
     let round = 0
-    currentServer = createGameServer(() => `server-player-${++id}`, () => `round-${++round}`)
+    const pieceTypes = ['O', 'I', 'J', 'L', 'S', 'T', 'Z'] as const
+    let piece = 0
+    currentServer = createGameServer(
+      () => `server-player-${++id}`,
+      () => `round-${++round}`,
+      () => pieceTypes[piece++ % pieceTypes.length],
+    )
     await new Promise<void>((resolve) => currentServer!.httpServer.listen(0, '127.0.0.1', resolve))
     const address = currentServer.httpServer.address()
     if (!address || typeof address === 'string') throw new Error('Expected TCP listener')
@@ -252,6 +264,90 @@ describe('Socket.IO room membership', () => {
     expect(await repeatedRestart).toBe(true)
     expect(await restart(host, 'restart-running')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
     expect(await topOut(guest, 'restart-stale-topout', started.data.roundId, 'stale-event')).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+  })
+
+  it('serves one cached sequence across players, timings, overlapping batches, and sequence extension', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    await join(alice, 'pieces-alice-join', 'piece-room', 'Alice')
+    await join(bob, 'pieces-bob-join', 'piece-room', 'Bob')
+    const { data: round } = await start(alice, 'pieces-start')
+
+    const aliceFirst = await requestPieces(alice, { roundId: round.roundId, fromIndex: 0, count: 2 })
+    expect(aliceFirst).toEqual({ ok: true, data: { pieces: [
+      { roundId: round.roundId, index: 0, type: 'O', origin: { x: 3, y: 0 }, rotation: 0 },
+      { roundId: round.roundId, index: 1, type: 'I', origin: { x: 3, y: 0 }, rotation: 0 },
+    ] } })
+
+    const bobOverlap = await requestPieces(bob, { roundId: round.roundId, fromIndex: 1, count: 2 })
+    expect(bobOverlap).toEqual({ ok: true, data: { pieces: [
+      aliceFirst.ok && aliceFirst.data.pieces[1],
+      { roundId: round.roundId, index: 2, type: 'J', origin: { x: 3, y: 0 }, rotation: 0 },
+    ] } })
+    const extended = await requestPieces(bob, { roundId: round.roundId, fromIndex: 4, count: 2 })
+    const aliceLater = await requestPieces(alice, { roundId: round.roundId, fromIndex: 4, count: 2 })
+    expect(aliceLater).toEqual(extended)
+    expect(extended.ok && extended.data.pieces.map(({ index }) => index)).toEqual([4, 5])
+  })
+
+  it('rejects piece requests without membership and validates round, index, count, phase, and lookahead', async () => {
+    await setup()
+    const absent = await client()
+    expect(await requestPieces(absent, { roundId: 'round-1', fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+
+    const host = await client()
+    await join(host, 'piece-validation-join', 'piece-validation', 'Host')
+    expect(await requestPieces(host, { roundId: 'round-1', fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+    const { data: round } = await start(host, 'piece-validation-start')
+    expect(await requestPieces(host, { roundId: 'stale-round', fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+
+    const invalid = [
+      null,
+      { roundId: '', fromIndex: 0, count: 1 },
+      { roundId: round.roundId, fromIndex: -1, count: 1 },
+      { roundId: round.roundId, fromIndex: 0.5, count: 1 },
+      { roundId: round.roundId, fromIndex: 0, count: 0 },
+      { roundId: round.roundId, fromIndex: 0, count: 17 },
+      { roundId: round.roundId, fromIndex: 0, count: 1.5 },
+      { roundId: round.roundId, fromIndex: Number.MAX_SAFE_INTEGER, count: 2 },
+      { roundId: round.roundId, fromIndex: 65, count: 1 },
+    ]
+    for (const payload of invalid) {
+      expect(await requestPieces(host, payload))
+        .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    }
+    expect(await requestPieces(host, { roundId: round.roundId, fromIndex: 64, count: 1 }))
+      .toMatchObject({ ok: true, data: { pieces: [{ index: 64 }] } })
+  })
+
+  it('starts an independent sequence for another room and a fresh sequence after restart', async () => {
+    await setup()
+    const redHost = await client()
+    const blueHost = await client()
+    await join(redHost, 'piece-red-join', 'red-pieces', 'Red')
+    await join(blueHost, 'piece-blue-join', 'blue-pieces', 'Blue')
+    const redRound = await start(redHost, 'piece-red-start')
+    const blueRound = await start(blueHost, 'piece-blue-start')
+    if (!redRound.ok || !blueRound.ok) throw new Error('Expected both rooms to start')
+    const redFirst = await requestPieces(redHost, { roundId: redRound.data.roundId, fromIndex: 0, count: 1 })
+    const blueFirst = await requestPieces(blueHost, { roundId: blueRound.data.roundId, fromIndex: 0, count: 1 })
+    expect(redFirst.ok && redFirst.data.pieces[0]).toMatchObject({ roundId: redRound.data.roundId, index: 0 })
+    expect(blueFirst.ok && blueFirst.data.pieces[0]).toMatchObject({ roundId: blueRound.data.roundId, index: 0 })
+
+    expect(await topOut(redHost, 'piece-red-topout', redRound.data.roundId, 'piece-red-event')).toEqual({ ok: true, data: {} })
+    const nextRound = await restart(redHost, 'piece-red-restart')
+    if (!nextRound.ok) throw new Error('Expected red room to restart')
+    const reset = await requestPieces(redHost, { roundId: nextRound.data.roundId, fromIndex: 0, count: 2 })
+    expect(reset.ok && reset.data.pieces.map(({ index, roundId }) => ({ index, roundId }))).toEqual([
+      { index: 0, roundId: nextRound.data.roundId },
+      { index: 1, roundId: nextRound.data.roundId },
+    ])
+    expect(await requestPieces(redHost, { roundId: redRound.data.roundId, fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
   })
 
   it('handles top-out idempotently, rejects stale rounds, and ends on the last active player', async () => {

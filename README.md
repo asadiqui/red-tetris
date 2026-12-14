@@ -4,7 +4,7 @@ Red Tetris is a two-person, browser-based multiplayer Tetris project. The offici
 
 ## Current state
 
-The repository uses npm workspaces for the client, server, and shared protocol package. The client has a minimal React/Vite demo owned by Teammate B. The server bootstrap remains a health endpoint and Socket.IO runner; Step 2 adds the isolated server domain model, which later steps will connect to transport handlers.
+The repository uses npm workspaces for the client, server, and shared protocol package. The client has a minimal React/Vite demo owned by Teammate B. The server provides a health endpoint and Socket.IO room, lifecycle, and shared-piece handlers. Serving the built SPA and its static assets is planned for Step 7 of Teammate A's implementation plan.
 
 The frozen client/server event contract remains in docs/protocol.md. It was preserved without changes during the reset.
 
@@ -34,6 +34,10 @@ From the repository root:
 - `npm run format:check --workspace=client` — reports client files that are not formatted, without changing them.
 - `npm run clean` — removes each package's generated `dist/` and `coverage/` directories.
 - `npm run dev:server` and `npm run dev:client` — start the server and Vite client.
+
+## Server piece sequence
+
+The `piece:request` Socket.IO handler in `server/src/rooms.ts` reads from the requesting socket's room and the active round. Send `{ "roundId": "round-id", "fromIndex": 0, "count": 2 }`; the acknowledgement is `{ "ok": true, "data": { "pieces": [ ... ] } }`. Each round caches descriptors by zero-based index, so overlapping or later requests from another room member return the same descriptor at a given index. No request ID is sent for this read, as specified in `docs/protocol.md` section 2. The server validates the range and does not calculate shape rotations or board state. Requests may begin at most 64 indices beyond the current sequence end; this bounded lookahead is an implementation choice for section 5.3's unspecified “unreasonably far past” limit.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 
