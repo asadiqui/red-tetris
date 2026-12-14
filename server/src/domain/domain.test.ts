@@ -149,9 +149,12 @@ describe('Game', () => {
     game.addPlayer(host)
     game.addPlayer(guest)
     expectDomainError(() => game.startRound('guest', 'round-1'), 'HOST_ONLY')
+    expectDomainError(() => game.restartRound('host', 'round-1'), 'GAME_NOT_OVER')
     game.startRound('host', 'round-1')
     expect(game.phase).toBe('running')
     expect(game.roundId).toBe('round-1')
+    expectDomainError(() => game.startRound('host', 'round-2'), 'GAME_ALREADY_RUNNING')
+    expectDomainError(() => game.restartRound('host', 'round-2'), 'GAME_NOT_OVER')
     expectDomainError(() => game.finishRound('last_player', 'guest'), 'BAD_REQUEST')
     expectDomainError(() => game.finishRound('last_player', 'host'), 'BAD_REQUEST')
     expect(game.eliminatePlayer('guest')).toBe(true)
@@ -164,7 +167,7 @@ describe('Game', () => {
     const winnerView = game.winner
     if (winnerView) winnerView.playerName = 'changed'
     expect(game.winner?.playerName).toBe('Alice')
-    expectDomainError(() => game.startRound('host', 'round-2'), 'GAME_NOT_OVER')
+    expectDomainError(() => game.startRound('host', 'round-2'), 'GAME_ALREADY_RUNNING')
     expectDomainError(() => game.restartRound('guest', 'round-2'), 'HOST_ONLY')
     expectDomainError(() => game.restartRound('host', 'round-1'), 'BAD_REQUEST')
   })
@@ -176,6 +179,7 @@ describe('Game', () => {
     solo.startRound('alice', 'solo-1')
     expectDomainError(() => solo.finishRound('no_active_players', null), 'BAD_REQUEST')
     solo.eliminatePlayer('alice')
+    expectDomainError(() => solo.finishRound('solo_top_out', 'missing'), 'BAD_REQUEST')
     solo.finishRound('solo_top_out', null)
     expect(solo.winner).toBeNull()
 
@@ -184,6 +188,7 @@ describe('Game', () => {
     empty.addPlayer(bob)
     empty.startRound('bob', 'empty-1')
     empty.eliminatePlayer('bob')
+    expectDomainError(() => empty.finishRound('no_active_players', 'unknown'), 'BAD_REQUEST')
     empty.finishRound('no_active_players', null)
     expect(empty.phase).toBe('over')
     expectDomainError(() => new Game('  '), 'BAD_REQUEST')

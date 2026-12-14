@@ -87,7 +87,7 @@ export class Game {
 
   startRound(actorPlayerId: string, roundId: string): void {
     if (this.#phase !== 'waiting') {
-      throw new DomainError(this.#phase === 'running' ? 'GAME_ALREADY_RUNNING' : 'GAME_NOT_OVER', 'Game cannot start from its current phase')
+      throw new DomainError('GAME_ALREADY_RUNNING', 'Game cannot start outside the waiting phase')
     }
     this.#assertHost(actorPlayerId)
     this.#beginRound(roundId)
@@ -95,7 +95,7 @@ export class Game {
 
   restartRound(actorPlayerId: string, roundId: string): void {
     if (this.#phase !== 'over') {
-      throw new DomainError(this.#phase === 'running' ? 'GAME_ALREADY_RUNNING' : 'GAME_NOT_OVER', 'Game can only restart after it is over')
+      throw new DomainError('GAME_NOT_OVER', 'Game can only restart after it is over')
     }
     this.#assertHost(actorPlayerId)
     this.#beginRound(roundId)
@@ -110,6 +110,9 @@ export class Game {
     let winner: Player | null = null
     if (winnerPlayerId !== null) {
       winner = this.#players.get(validateOpaqueId(winnerPlayerId, 'winnerPlayerId')) ?? null
+      if (winner === null) {
+        throw new DomainError('BAD_REQUEST', 'Winner must be a member of this room')
+      }
     }
 
     const validResult = reason === 'last_player'
