@@ -58,6 +58,11 @@ Verified from the repository root:
 
 ## Working rules
 
+- Before changing stateful, lifecycle, or validation behavior, read the exact requirements in the authoritative spec/protocol and confirm the ownership boundary. Separate explicit requirements from implementation choices; record unresolved behavior instead of treating an assumption as a requirement.
+- For behavior that depends on state, write a small decision matrix before implementation: list each relevant state/input combination and its expected success result or exact error code. Include every lifecycle phase and meaningful invalid/boundary case.
+- Derive expected outcomes from the source documents, not from the implementation. Add or update tests for every matrix row, including rejected transitions. Test `null` separately from malformed or unknown non-null IDs when both are possible.
+- Implement only after the expected behavior is clear, then run the relevant package tests and quality commands on the exact branch/commit being changed. Recheck the matrix against the tests and diff; a passing coverage percentage alone does not prove that required cases are covered. Report local results separately from CI results.
+- Before acting on PR feedback, fetch and inspect the current PR head and verify that each finding still applies. Preserve unrelated work and do not report a finding resolved until the relevant tests and checks pass.
 - Read the relevant doc sections before changing code. Work one plan step at a time and finish its acceptance checks before moving on.
 - Keep engine code in `client/src/engine/` free of React, Redux, timers and sockets.
 - Import protocol types from `shared/`. Do not redeclare them in client or server.
