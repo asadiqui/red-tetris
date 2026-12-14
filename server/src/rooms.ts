@@ -1,0 +1,179 @@
+import type {
+  Ack,
+  AckFailure,
+  ClientToServerEvents,
+  RoomJoinData,
+  ServerToClientEvents,
+} from '@red-tetris/shared'
+import { Server, type Socket } from 'socket.io'
+import { DomainError, Game, Player } from './domain/index.js'
+
+type ServerSocket = Socket<ClientToServerEvents, ServerToClientEvents>
+type Membership = { game: Game; player: Player }
+type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
+
+const transportRoom = (room: string) => `red-tetris:${room}`
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value).sort(([left], [right]) => left.localeCompare(right))
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+function failure(error: unknown): AckFailure {
+  if (error instanceof DomainError) {
+    return { ok: false, error: { code: error.code, message: error.message } }
+  }
+  return { ok: false, error: { code: 'BAD_REQUEST', message: 'Invalid command payload' } }
+}
+
+function validateRequestId(payload: unknown): asserts payload is { requestId: string } {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+    throw new DomainError('BAD_REQUEST', 'Command payload must be an object')
+  }
+  const requestId = (payload as Record<string, unknown>).requestId
+  if (typeof requestId !== 'string' || requestId.length < 1 || requestId.length > 64) {
+    throw new DomainError('BAD_REQUEST', 'requestId must contain 1–64 characters')
+  }
+}
+
+/** Registers room membership transport handlers while keeping room state in Game. */
+export function registerRoomHandlers(
+  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  createPlayerId: () => string,
+): void {
+  const games = new Map<string, Game>()
+  const memberships = new Map<string, Membership>()
+
+  io.on('connection', (socket: ServerSocket) => {
+    const requests = new Map<string, RequestCacheEntry>()
+
+    const runCommand = <TData>(
+      command: string,
+      payload: unknown,
+      ack: (response: Ack<TData>) => void,
+      action: () => Promise<Ack<TData>>,
+    ) => {
+      if (typeof ack !== 'function') return
+      let requestId: string
+      try {
+        validateRequestId(payload)
+        requestId = payload.requestId
+      } catch (error) {
+        ack(failure(error))
+        return
+      }
+
+      let fingerprint: string
+      try {
+        fingerprint = `${command}:${canonicalJson(payload)}`
+      } catch {
+        ack(failure(new DomainError('BAD_REQUEST', 'Command payload is invalid')))
+        return
+      }
+      const previous = requests.get(requestId)
+      if (previous) {
+        if (previous.fingerprint !== fingerprint) {
+          ack({ ok: false, error: { code: 'REQUEST_ID_REUSED', message: 'requestId was already used for a different command' } })
+          return
+        }
+        void previous.result.then((result) => ack(result as Ack<TData>))
+        return
+      }
+
+      const result = action().catch((error: unknown) => failure(error))
+      requests.set(requestId, { fingerprint, result })
+      void result.then((response) => ack(response))
+    }
+
+    socket.on('room:join', (payload, ack) => {
+      runCommand('room:join', payload, ack, async () => {
+        if (typeof payload.room !== 'string' || typeof payload.playerName !== 'string') {
+          throw new DomainError('BAD_REQUEST', 'room and playerName must be strings')
+        }
+        if (memberships.has(socket.id)) {
+          throw new DomainError('ALREADY_JOINED', 'Socket already belongs to a room')
+        }
+
+        const candidate = new Game(payload.room)
+        const game = games.get(candidate.room) ?? candidate
+        const player = new Player({ playerId: createPlayerId(), playerName: payload.playerName, room: game.room })
+        game.addPlayer(player)
+        games.set(game.room, game)
+        memberships.set(socket.id, { game, player })
+        try {
+          await socket.join(transportRoom(game.room))
+        } catch (error) {
+          memberships.delete(socket.id)
+          game.removePlayer(player.playerId)
+          if (game.players.length === 0) games.delete(game.room)
+          throw error
+        }
+
+        const response: Ack<RoomJoinData> = {
+          ok: true,
+          data: {
+            room: game.room,
+            player: toRoomPlayer(player),
+            phase: game.phase,
+            roundId: game.roundId,
+            players: game.players.map(toRoomPlayer),
+          },
+        }
+        socket.to(transportRoom(game.room)).emit('room:playerJoined', { player: toPlayer(player) })
+        if (player.host) io.to(transportRoom(game.room)).emit('room:hostChanged', player.toSummary())
+        return response
+      })
+    })
+
+    socket.on('room:leave', (payload, ack) => {
+      runCommand('room:leave', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+
+        const { game, player } = membership
+        const departure = game.removePlayer(player.playerId)
+        memberships.delete(socket.id)
+        await socket.leave(transportRoom(game.room))
+        if (game.players.length === 0) games.delete(game.room)
+        io.to(transportRoom(game.room)).emit('room:playerLeft', {
+          playerId: player.playerId,
+          playerName: player.playerName,
+          reason: 'leave',
+        })
+        if (departure.hostChanged && departure.host) {
+          io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
+        }
+        return { ok: true, data: { room: game.room } }
+      })
+    })
+
+    socket.on('disconnect', () => {
+      const membership = memberships.get(socket.id)
+      if (!membership) return
+      const { game, player } = membership
+      const departure = game.removePlayer(player.playerId)
+      memberships.delete(socket.id)
+      if (game.players.length === 0) games.delete(game.room)
+      io.to(transportRoom(game.room)).emit('room:playerLeft', {
+        playerId: player.playerId,
+        playerName: player.playerName,
+        reason: 'disconnect',
+      })
+      if (departure.hostChanged && departure.host) {
+        io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
+      }
+    })
+  })
+}
+
+function toRoomPlayer(player: Player) {
+  return { ...player.toSummary(), host: player.host, active: player.active, spectrum: null }
+}
+
+function toPlayer(player: Player) {
+  return { ...player.toSummary(), host: player.host, active: player.active }
+}
