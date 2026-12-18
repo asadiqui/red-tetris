@@ -2,8 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { createBoard } from '../engine/board'
 import { boardToRows } from '../test/boardArt'
 import { initialPlayState, type PlayState } from './play'
-import { initialSessionState } from './session'
-import { isRoundActive, selectIsPlaying, selectVisibleBoard } from './selectors'
+import {
+  initialSessionState,
+  ZERO_SPECTRUM,
+  type SessionPlayer,
+  type SessionState,
+} from './session'
+import {
+  isRoundActive,
+  selectIsHost,
+  selectIsPlaying,
+  selectNextPieceType,
+  selectOpponents,
+  selectSelf,
+  selectVisibleBoard,
+} from './selectors'
 import type { RootState } from './store'
 
 const root = (play: Partial<PlayState>): RootState => ({
@@ -38,5 +51,75 @@ describe('selectVisibleBoard', () => {
   it('returns the same array while board and piece are unchanged', () => {
     const state = root({ piece: { type: 'O', rotation: 0, x: 3, y: 0 } })
     expect(selectVisibleBoard(state)).toBe(selectVisibleBoard({ ...state }))
+  })
+})
+
+const member = (playerId: string, host = false): SessionPlayer => ({
+  playerId,
+  playerName: playerId.toUpperCase(),
+  host,
+  active: true,
+  spectrum: ZERO_SPECTRUM,
+})
+
+const withSession = (session: Partial<SessionState>): RootState => ({
+  session: { ...initialSessionState, ...session },
+  play: initialPlayState,
+})
+
+describe('selectSelf and selectIsHost', () => {
+  it('finds this player by id', () => {
+    const state = withSession({ playerId: 'me', players: [member('bob', true), member('me')] })
+    expect(selectSelf(state)?.playerId).toBe('me')
+    expect(selectIsHost(state)).toBe(false)
+  })
+
+  it('reports the host flag of this player', () => {
+    const state = withSession({ playerId: 'me', players: [member('me', true)] })
+    expect(selectIsHost(state)).toBe(true)
+  })
+
+  it('returns null and not host before joining', () => {
+    const state = withSession({ playerId: null, players: [member('bob', true)] })
+    expect(selectSelf(state)).toBeNull()
+    expect(selectIsHost(state)).toBe(false)
+  })
+
+  it('returns null when this player is missing from the list', () => {
+    expect(selectSelf(withSession({ playerId: 'me', players: [member('bob')] }))).toBeNull()
+  })
+})
+
+describe('selectOpponents', () => {
+  it('lists every other member in join order', () => {
+    const state = withSession({
+      playerId: 'me',
+      players: [member('bob'), member('me'), member('carol')],
+    })
+    expect(selectOpponents(state).map((player) => player.playerId)).toEqual(['bob', 'carol'])
+  })
+
+  it('is empty when playing solo', () => {
+    expect(selectOpponents(withSession({ playerId: 'me', players: [member('me')] }))).toEqual([])
+  })
+})
+
+describe('selectNextPieceType', () => {
+  it('is the first buffered piece', () => {
+    const state: RootState = {
+      session: initialSessionState,
+      play: {
+        ...initialPlayState,
+        buffer: [
+          { roundId: 'r', index: 1, type: 'S', origin: { x: 3, y: 0 }, rotation: 0 },
+          { roundId: 'r', index: 2, type: 'I', origin: { x: 3, y: 0 }, rotation: 0 },
+        ],
+      },
+    }
+    expect(selectNextPieceType(state)).toBe('S')
+  })
+
+  it('is null when the buffer is empty', () => {
+    expect(selectNextPieceType(root({}))).toBeNull()
   })
 })

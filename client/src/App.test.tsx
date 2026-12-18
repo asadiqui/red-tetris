@@ -1,26 +1,127 @@
-import { render, screen } from '@testing-library/react'
-import { Provider } from 'react-redux'
-import { describe, expect, it } from 'vitest'
-import { BOARD_HEIGHT, BOARD_WIDTH } from './engine/constants'
-import { createLocalPieceSource } from './game/pieceSource'
-import { makeStore } from './store/store'
+import { act, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
+import { describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { createOfflineRoom } from './game/offlineRoom'
+import { createLocalPieceSource } from './game/pieceSource'
+import type { ConnectRoom, RoomConnection } from './game/roomCommands'
+import type { SessionPhase } from './store/session'
+import { alwaysPick } from './test/pieces'
+import { member, renderWithStore, type StateOverrides } from './test/renderWithStore'
 
-const renderApp = () =>
-  render(
-    <Provider store={makeStore()}>
-      <App pieceSource={createLocalPieceSource()} />
-    </Provider>,
+// A connection that records calls and leaves the preloaded session alone.
+const fakeConnect = () => {
+  const connection: RoomConnection = {
+    commands: { start: vi.fn(), restart: vi.fn() },
+    join: vi.fn(),
+    dispose: vi.fn(),
+  }
+  const connect = vi.fn<ConnectRoom>(() => connection)
+  return { connect, connection }
+}
+
+const renderAt = (path: string, connectRoom: ConnectRoom, overrides: StateOverrides = {}) =>
+  renderWithStore(
+    <MemoryRouter initialEntries={[path]}>
+      <App connectRoom={connectRoom} pieceSource={createLocalPieceSource(alwaysPick('O'))} />
+    </MemoryRouter>,
+    overrides,
   )
 
-describe('App', () => {
-  it('renders the title', () => {
-    renderApp()
+const inPhase = (phase: SessionPhase): StateOverrides => ({
+  session: {
+    phase,
+    room: 'red',
+    playerId: 'me',
+    roundId: 'r1',
+    players: [member('me', 'Alice', { host: true })],
+    lastError: phase === 'error' ? { code: 'BAD_REQUEST', message: 'Bad name' } : null,
+  },
+  play: { roundId: 'r1', roundOver: phase === 'over' },
+})
+
+describe('App routing', () => {
+  it('renders the title on every address', () => {
+    renderAt('/', fakeConnect().connect)
     expect(screen.getByRole('heading', { name: 'Red tetris' })).toBeInTheDocument()
   })
 
-  it('renders a full board', () => {
-    const { container } = renderApp()
-    expect(container.querySelectorAll('[data-cell]')).toHaveLength(BOARD_WIDTH * BOARD_HEIGHT)
+  it.each([
+    ['the root path', '/', 'exactly two parts'],
+    ['a room only', '/red', 'exactly two parts'],
+    ['three segments', '/red/alice/extra', 'exactly two parts'],
+    ['an empty room segment', '//alice', 'exactly two parts'],
+    ['an empty name segment', '/red//', 'exactly two parts'],
+    ['a whitespace-only room', '/%20%20/alice', 'room name is empty'],
+    ['a name that is too long', `/red/${'a'.repeat(65)}`, 'longer than 64'],
+    ['a control character', '/red/al%0Aice', 'control character'],
+  ])('shows the invalid address screen for %s and does not join', (_label, path, fragment) => {
+    const { connect } = fakeConnect()
+    renderAt(path, connect)
+    expect(screen.getByRole('heading', { name: 'Invalid address' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent(fragment)
+    expect(screen.getByRole('alert')).toHaveTextContent('/<room>/<player_name>')
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['a plain address', '/red/alice', 'red', 'alice'],
+    ['case and encoded spaces', '/Red%20Room/Al%20ice', 'Red Room', 'Al ice'],
+    ['a value decoded only once', '/%2520/x', '%20', 'x'],
+    ['an encoded slash inside a segment', '/a%2Fb/x', 'a/b', 'x'],
+    ['surrounding whitespace', '/%20red%20/%09alice', 'red', 'alice'],
+    ['a trailing slash', '/red/alice/', 'red', 'alice'],
+    ['a dotted name', '/red/al.ice', 'red', 'al.ice'],
+  ])('joins with %s', (_label, path, room, playerName) => {
+    const { connect, connection } = fakeConnect()
+    renderAt(path, connect)
+    expect(connect).toHaveBeenLastCalledWith(expect.anything(), { room, playerName })
+    expect(connection.join).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the room when the page unmounts', () => {
+    const { connect, connection } = fakeConnect()
+    const { unmount } = renderAt('/red/alice', connect)
+    unmount()
+    expect(connection.dispose).toHaveBeenCalledOnce()
+  })
+})
+
+describe('App screens', () => {
+  it.each([
+    ['idle', 'Joining'],
+    ['joining', 'Joining'],
+    ['waiting', 'Room red'],
+    ['running', null],
+    ['over', 'Game over'],
+    ['locked', 'Game in progress'],
+    ['error', 'Could not join'],
+  ] as const)('shows the right screen in phase %s', async (phase, heading) => {
+    const { container } = renderAt('/red/alice', fakeConnect().connect, inPhase(phase))
+    await act(async () => {})
+    if (heading === null) {
+      expect(screen.getByTestId('board')).toBeInTheDocument()
+      expect(screen.getByTestId('next-piece')).toBeInTheDocument()
+    } else {
+      expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument()
+    }
+    expect(container.querySelector('table, canvas, svg')).toBeNull()
+  })
+
+  it('passes the connection commands to the host buttons', async () => {
+    const { connect, connection } = fakeConnect()
+    renderAt('/red/alice', connect, inPhase('waiting'))
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(connection.commands.start).toHaveBeenCalledOnce()
+  })
+
+  it('plays a solo round through the offline room', async () => {
+    const { store } = renderAt('/solo/Alice', createOfflineRoom)
+    expect(screen.getByRole('heading', { name: 'Room solo' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await act(async () => {})
+    expect(store.getState().session.phase).toBe('running')
+    expect(screen.getByTestId('board').querySelectorAll('[data-cell="O"]')).toHaveLength(4)
   })
 })
