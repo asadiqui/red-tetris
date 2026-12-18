@@ -57,4 +57,4 @@ Every notification for one round (`spectrumUpdated`, `playerEliminated`, `gameOv
 
 ## Selectors
 
-`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece.
+`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece. `selectSelf` is this player's entry (or `null`), `selectIsHost` its host flag (false before joining), `selectOpponents` every other member in join order, and `selectNextPieceType` the first buffered piece's type (or `null`).
