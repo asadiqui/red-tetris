@@ -11,18 +11,18 @@ Protocol section 1: two path segments, each percent-decoded once and trimmed, 1�
 
 React Router splits the path, sends anything without exactly two non-empty segments to `*`, and decodes each param once. `validateRouteParams` (`src/routing/validateRoute.ts`) does the rest: it trims each value, allows 1–64 characters and rejects control characters (U+0000–U+001F, U+007F). These limits match the server's `normalizeRoomValue`, so the client never sends a value the server would reject.
 
-| Path                                       | Result                         |
-| ------------------------------------------ | ------------------------------ |
-| `/red/alice`, `/Red/Alice`                 | ok, case kept                  |
-| `/red%20room/x`, `/%20red%20/x`            | `red room`; trimmed `red`      |
-| `/%2520/x`                                 | `%20` (decoded once)           |
-| `/a%2Fb/x`                                 | room `a/b`                     |
-| `/red/alice/`                              | ok: the router ignores it      |
-| `/`, `/red`, `//alice`, `/red//`, `/a/b/c` | wrong shape (`*` route)        |
-| `/%20/alice`                               | empty after trimming           |
-| 65 characters after trimming               | too long                       |
-| `%00`–`%1F`, `%7F` after trimming          | control character              |
-| malformed encoding (`/red/100%`)           | kept as typed: name `100%`     |
+| Path                                       | Result                     |
+| ------------------------------------------ | -------------------------- |
+| `/red/alice`, `/Red/Alice`                 | ok, case kept              |
+| `/red%20room/x`, `/%20red%20/x`            | `red room`; trimmed `red`  |
+| `/%2520/x`                                 | `%20` (decoded once)       |
+| `/a%2Fb/x`                                 | room `a/b`                 |
+| `/red/alice/`                              | ok: the router ignores it  |
+| `/`, `/red`, `//alice`, `/red//`, `/a/b/c` | wrong shape (`*` route)    |
+| `/%20/alice`                               | empty after trimming       |
+| 65 characters after trimming               | too long                   |
+| `%00`–`%1F`, `%7F` after trimming          | control character          |
+| malformed encoding (`/red/100%`)           | kept as typed: name `100%` |
 
 Two rows are React Router's behavior, not ours: a trailing slash still matches, and a segment that is not valid percent-encoding is passed through undecoded instead of rejected. Both results are still values the server accepts.
 
@@ -32,7 +32,7 @@ Every rejection explains the problem and the expected `/<room>/<player_name>` sh
 
 | Route   | `session.phase`   | Screen                                                                                          |
 | ------- | ----------------- | ----------------------------------------------------------------------------------------------- |
-| invalid | any (no join)      | `InvalidUrlScreen`                                                                              |
+| invalid | any (no join)     | `InvalidUrlScreen`                                                                              |
 | valid   | `idle`, `joining` | `JoiningScreen`                                                                                 |
 | valid   | `waiting`         | `LobbyScreen`: members, Start for the host only                                                 |
 | valid   | `running`         | `PlayingScreen`: board, next piece, opponents; runs the game loop; "You are out" after top-out  |
