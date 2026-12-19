@@ -1,10 +1,11 @@
 import { DomainError } from './domain-error.js'
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/
+const MAX_OPAQUE_ID_LENGTH = 64
 
 export function validateOpaqueId(value: unknown, field: string): string {
-  if (typeof value !== 'string' || value.length === 0 || CONTROL_CHARACTERS.test(value)) {
-    throw new DomainError('BAD_REQUEST', `${field} must be a non-empty string without control characters`)
+  if (typeof value !== 'string' || value.length === 0 || value.length > MAX_OPAQUE_ID_LENGTH || CONTROL_CHARACTERS.test(value)) {
+    throw new DomainError('BAD_REQUEST', `${field} must contain 1–64 characters without control characters`)
   }
   return value
 }
