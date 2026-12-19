@@ -2,11 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { Server } from 'socket.io'
 import type { ClientToServerEvents, ServerToClientEvents } from '@red-tetris/shared'
-import { registerRoomHandlers } from './rooms.js'
+import { registerRoomHandlers, type PieceTypePicker } from './rooms.js'
 
 export function createGameServer(
   createPlayerId: () => string = randomUUID,
   createRoundId: () => string = randomUUID,
+  pickPieceType?: PieceTypePicker,
 ) {
   const httpServer = createServer((request, response) => {
     if (request.url === '/health') {
@@ -18,7 +19,7 @@ export function createGameServer(
     response.end('Not found')
   })
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { serveClient: false })
-  registerRoomHandlers(io, createPlayerId, createRoundId)
+  registerRoomHandlers(io, createPlayerId, createRoundId, pickPieceType)
   return { httpServer, io }
 }
 

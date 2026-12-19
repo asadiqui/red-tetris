@@ -147,11 +147,13 @@ The follow-up review added npm `engine-strict=true` so the declared Node/npm ran
 | `game:restart` | Joined, `waiting` or `running` | `GAME_NOT_OVER`; no state change or broadcast. |
 | `game:restart` | Joined, `over`, non-host | `HOST_ONLY`; no state change or broadcast. |
 | `game:restart` | Joined, `over`, host | Start a fresh round with all currently connected members active, acknowledge `{roundId, players}`, and emit one room-scoped `game:restarted`. |
-| `player:topOut` | Not joined, malformed IDs, stale round while running, or a waiting/over round | Return respectively `NOT_IN_ROOM`, `BAD_REQUEST`, `ROUND_MISMATCH`, or `GAME_NOT_RUNNING`; do not alter the current round. |
+| `player:topOut` | Not joined or malformed IDs | Return `NOT_IN_ROOM` or `BAD_REQUEST`; do not alter the current round. |
+| `player:topOut` | A new event ID while the room is not running | `GAME_NOT_RUNNING`, including a waiting room with no current round ID. |
+| `player:topOut` | A new event ID during a running round with a stale/unknown round ID | `ROUND_MISMATCH`; do not alter the current round. |
 | `player:topOut` | Current round running, player active | Mark inactive; emit one `player:eliminated`; finish with `last_player` if one active member remains, `solo_top_out` for a solo top-out, or `no_active_players` if a multiplayer round has none. Otherwise keep running. |
-| `player:topOut` | Current round, same previously accepted `eventId` | Acknowledge success, including after the round ends; do not emit another elimination or game-over event. |
-| `player:topOut` | Current round running, player inactive with a new `eventId` | Return `PLAYER_NOT_ACTIVE`; do not emit another elimination or game-over event. |
-| `room:leave` or disconnect | `running` | Decide and store the round result as part of member removal; after a graceful leave completes, emit membership/host changes and then `game:over`. A departure is not a solo top-out. |
+| `player:topOut` | Same event ID already accepted in that round | Replay success without another elimination or game-over event, including after the round ends. |
+| `player:topOut` | A new event ID for a player already inactive in that running round | `PLAYER_NOT_ACTIVE`; do not emit another elimination or game-over event. |
+| `room:leave` or disconnect | `running` | Remove the member, emit membership/host changes, then finish with `last_player` if one active member remains or `no_active_players` if none remain. A departure is not a solo top-out. |
 | `room:leave` or disconnect | `waiting` or `over` | Remove the member and apply host migration; do not emit `game:over`. |
 
 For every command, retrying an identical `requestId` replays the original acknowledgement without repeating events; reusing it for different command data returns `REQUEST_ID_REUSED`.
@@ -162,7 +164,9 @@ For every command, retrying an identical `requestId` replays the original acknow
 
 **Documentation:** Keep README lifecycle descriptions aligned with the tested state transitions and event names.
 
-**Execution record (branch `feat/step4-game-lifecycle`):** Added the `game:start`, `game:restart`, and `player:topOut` Socket.IO commands with server-side membership, host, phase, round, and ID validation. Start/restart use injected opaque round IDs, reset connected players through the existing `Game` transitions, acknowledge the active roster, and emit room-scoped lifecycle events. Top-out acknowledgements are deduplicated by player and round: a repeated accepted `eventId` succeeds without another broadcast, while a new event ID from an inactive player returns `PLAYER_NOT_ACTIVE`. Waiting-phase top-out returns `GAME_NOT_RUNNING` before any round mismatch check. Round completion is decided synchronously when membership changes; graceful leave emits its completion event after the socket leaves and membership/host notifications are sent. `Game.roundPlayerCount` preserves the original round size when deciding whether a top-out was solo. Added protocol-derived tests for waiting-phase top-out, duplicate and new event IDs before and after game over, and the existing lifecycle cases. `docs/protocol.md`, shared types, and client code were not changed. On Node.js 26.14.0/npm 11.21.3, the room test file passed (11 tests), `npm run typecheck`, `npm run lint`, `npm run build`, and server coverage passed. Server coverage: 93.65% statements, 91.92% branches, 100% functions, and 94.73% lines. The first restricted-sandbox test attempt was blocked by `listen EPERM`; successful tests and coverage used loopback TCP access.
+**Execution record (branch `feat/step4-game-lifecycle`):** Added the `game:start`, `game:restart`, and `player:topOut` Socket.IO commands with server-side membership, host, phase, round, and ID validation. Start/restart use injected opaque round IDs, reset connected players through the existing `Game` transitions, acknowledge the active roster, and emit room-scoped lifecycle events. Top-out acknowledgements are deduplicated by player and round: a repeated accepted `eventId` succeeds without another broadcast, while a new event ID from an inactive player returns `PLAYER_NOT_ACTIVE`. Waiting-phase top-out returns `GAME_NOT_RUNNING` before any round mismatch check. Round completion is decided synchronously when membership changes; graceful leave emits its completion event after the socket leaves and membership/host notifications are sent. `Game.roundPlayerCount` preserves the original round size when deciding whether a top-out was solo. Added protocol-derived tests for waiting-phase top-out, duplicate and new event IDs before and after game over, and the existing lifecycle cases. `docs/protocol.md`, shared types, and client code were not changed. On Node.js v26.14.0/npm 11.21.3, the room test file passed (11 tests), `npm run typecheck`, `npm run lint`, `npm run build`, and server coverage passed. Server coverage: 93.65% statements, 91.92% branches, 100% functions, and 94.73% lines. The first restricted-sandbox test attempt was blocked by `listen EPERM`; successful tests and coverage used loopback TCP access.
+
+**Review follow-up:** Top-out now replays success only for an event ID already accepted in the same round; a new event ID from an inactive player returns `PLAYER_NOT_ACTIVE`. New top-out reports check the running phase before the round ID so a waiting room returns `GAME_NOT_RUNNING`. The round result is decided before awaiting `socket.leave()` and emitted afterward. These are server behavior clarifications covered by regression tests; the frozen protocol was not changed.
 
 ### Step 5 — Provide one room-scoped deterministic piece sequence
 
@@ -173,13 +177,29 @@ For every command, retrying an identical `requestId` replays the original acknow
 - Generate and cache one sequence per Game round; do not maintain a queue cursor per player.
 - Implement piece:request with roundId, fromIndex, and count exactly as specified by the frozen protocol.
 - Extend the sequence as needed and return identical cached descriptors for repeated indices.
+- Bound each room-round sequence to 4,096 pieces and expose an O(1) piece-count read so request validation does not copy the sequence.
+- Reject a piece request from an eliminated player with `PLAYER_NOT_ACTIVE`.
 - Start a fresh sequence on each round. Choose a minimal randomizer; the PDF does not require a 7-bag or cross-round seed.
 
-**Acceptance / tests:** Cover requests from multiple players at different times and orders, partial/overlapping batches, sequence extension, invalid counts/indices/rounds, sequence reset on restart, and isolation between rooms. Assert identical descriptors by index.
+**Acceptance / tests:** Cover requests from multiple players at different times and orders, partial/overlapping batches, sequence extension, invalid counts/indices/rounds, the 4,096-piece boundary, inactive-player rejection, sequence reset on restart, and isolation between rooms. Assert identical descriptors by index and that rejected requests do not extend the sequence.
+
+| Input/state | Expected result |
+|---|---|
+| Socket has no room membership | `NOT_IN_ROOM`; no sequence is created. |
+| Payload is not an object, `roundId` is empty/invalid, `fromIndex` is not a non-negative safe integer, or `count` is not an integer from 1 through 16 | `BAD_REQUEST`; no sequence is changed. |
+| Valid request while the room is not `running` | `GAME_NOT_RUNNING`. |
+| Valid request in a running room with a stale or unknown `roundId` | `ROUND_MISMATCH`; no sequence is changed. |
+| Current round, inactive player | `PLAYER_NOT_ACTIVE`; no sequence is changed. |
+| Current round, active player, valid range, and `fromIndex` no more than 64 beyond the current cached end, with end at or before index 4,095 | Extend through `fromIndex + count - 1` if needed; acknowledge exactly that range using cached descriptors. |
+| Current round, active player, but `fromIndex` is more than 64 past the current cached end, arithmetic is unsafe, or requested end exceeds 4,096 pieces | `BAD_REQUEST`; no sequence is changed. |
+
+The frozen protocol requires rejecting an “unreasonably far” index but does not set a numeric threshold. The 64-index lookahead and 4,096-piece per-round cap are server resource limits chosen for this implementation, not additional PDF requirements. A 4,096-piece cap gives a finite bound even when a client repeatedly requests at the permitted lookahead boundary.
 
 **Dependencies / risks:** No board or random shape mechanics belong on the server. Do not impose cross-round deterministic seeding absent a shared decision.
 
 **Documentation:** Explain the sequence service entry point and verified request examples; do not alter docs/protocol.md.
+
+**Execution record (branch `feat/step5-piece-sequence`, stacked on Step 4):** Added `piece:request` with membership, phase, round, payload, lookahead, and absolute 4,096-piece limit validation. Inactive players receive `PLAYER_NOT_ACTIVE`. The handler extends the existing per-round `Piece` cache and returns the same immutable descriptor by index to every active room member. `Game.pieceCount` reads the cache length without a defensive array copy; the existing defensive `pieceSequence` view remains unchanged. Start/restart clear the cached sequence. Tests cover the protocol's two-player timing example, overlapping requests, the lookahead and absolute cap boundaries, inactive-player rejection, malformed/stale requests, room and round isolation, restart, and the #23 top-out regressions. The root README documents the request and implementation resource limits. `docs/protocol.md`, shared types, and client code were not changed. Verification on the stacked local branch: Node.js 26.14.0/npm 11.21.3; `npm run typecheck`, `npm run lint`, `npm test` (262 client and 32 server tests), `npm run build`, `npm run coverage`, and `git diff --check` passed. Client coverage: 100% statements/functions/lines/branches. Server coverage: 93.65% statements, 92.24% branches, 98.64% functions, and 95.11% lines. Integration tests and coverage used loopback TCP access after the sandboxed test attempt could not bind listeners.
 
 ### Step 6 — Relay spectra and route penalty lines
 
