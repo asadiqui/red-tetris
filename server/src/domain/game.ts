@@ -53,6 +53,11 @@ export class Game {
     return [...this.#pieces]
   }
 
+  /** Number of cached pieces without copying the sequence. */
+  get pieceCount(): number {
+    return this.#pieces.length
+  }
+
   addPlayer(player: Player): void {
     if (this.#phase === 'running') {
       throw new DomainError('ROOM_LOCKED', 'Players cannot join a running round')

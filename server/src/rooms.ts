@@ -3,10 +3,12 @@ import type {
   AckFailure,
   ClientToServerEvents,
   GameOverPayload,
+  PieceRequestData,
+  PieceType,
   RoomJoinData,
   ServerToClientEvents,
 } from '@red-tetris/shared'
-import { randomUUID } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
@@ -15,7 +17,17 @@ type ServerSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 
+export type PieceTypePicker = () => PieceType
+
 const transportRoom = (room: string) => `red-tetris:${room}`
+const PIECE_TYPES: readonly PieceType[] = ['I', 'J', 'L', 'O', 'S', 'T', 'Z']
+const MAX_PIECE_LOOKAHEAD = 64
+const MAX_PIECES_PER_ROUND = 4096
+const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
+
+function randomPieceType(): PieceType {
+  return PIECE_TYPES[randomInt(PIECE_TYPES.length)]
+}
 
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
@@ -48,10 +60,10 @@ export function registerRoomHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   createPlayerId: () => string,
   createRoundId: () => string = randomUUID,
+  pickPieceType: PieceTypePicker = randomPieceType,
 ): void {
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
-  const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 
   io.on('connection', (socket: ServerSocket) => {
     const requests = new Map<string, RequestCacheEntry>()
@@ -184,6 +196,69 @@ export function registerRoomHandlers(
         io.to(transportRoom(game.room)).emit('game:restarted', data)
         return { ok: true, data }
       })
+    })
+
+    socket.on('piece:request', (payload, ack) => {
+      if (typeof ack !== 'function') return
+      try {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+          throw new DomainError('BAD_REQUEST', 'Piece request must be an object')
+        }
+        const request = payload as unknown as Record<string, unknown>
+        const roundId = validateOpaqueId(request.roundId, 'roundId')
+        const fromIndex = request.fromIndex
+        const count = request.count
+        if (!Number.isSafeInteger(fromIndex) || (fromIndex as number) < 0) {
+          throw new DomainError('BAD_REQUEST', 'fromIndex must be a non-negative safe integer')
+        }
+        if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > 16) {
+          throw new DomainError('BAD_REQUEST', 'count must be an integer from 1 through 16')
+        }
+
+        const { game } = membership
+        if (game.phase !== 'running' || game.roundId === null) {
+          throw new DomainError('GAME_NOT_RUNNING', 'Pieces can only be requested during a running round')
+        }
+        if (game.roundId !== roundId) {
+          throw new DomainError('ROUND_MISMATCH', 'Piece request belongs to a different round')
+        }
+        if (!membership.player.active) {
+          throw new DomainError('PLAYER_NOT_ACTIVE', 'Player has already been eliminated from this round')
+        }
+
+        const startIndex = fromIndex as number
+        const endIndex = startIndex + (count as number)
+        if (!Number.isSafeInteger(endIndex) || endIndex > MAX_PIECES_PER_ROUND) {
+          throw new DomainError('BAD_REQUEST', `Requested piece range exceeds the ${MAX_PIECES_PER_ROUND}-piece round limit`)
+        }
+        let sequenceLength = game.pieceCount
+        if (startIndex - sequenceLength > MAX_PIECE_LOOKAHEAD) {
+          throw new DomainError('BAD_REQUEST', 'Requested index is too far past the cached sequence')
+        }
+
+        while (sequenceLength < endIndex) {
+          game.appendPiece({
+            roundId,
+            index: sequenceLength,
+            type: pickPieceType(),
+            origin: { x: 3, y: 0 },
+            rotation: 0,
+          })
+          sequenceLength += 1
+        }
+
+        const pieces = Array.from({ length: count as number }, (_, offset) => {
+          const piece = game.pieceAt(startIndex + offset)
+          if (!piece) throw new DomainError('BAD_REQUEST', 'Requested piece is unavailable')
+          return piece.toDescriptor()
+        })
+        const response: Ack<PieceRequestData> = { ok: true, data: { pieces } }
+        ack(response)
+      } catch (error) {
+        ack(failure(error))
+      }
     })
 
     socket.on('player:topOut', (payload, ack) => {
