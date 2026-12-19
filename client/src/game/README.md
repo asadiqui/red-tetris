@@ -10,8 +10,9 @@ Runs a round on top of the store. The reducers in `src/store` enforce the rules;
 - `controller.ts`: `createGameController(store, source, onError)` with `start`, `step`, `handleKey` and `stop`.
 - `useGameLoop.ts`: the React hook that runs a controller while the round is active.
 - `localRound.ts`: `nextLocalRoundId`, round ids for offline play.
-- `roomCommands.ts`: `RoomCommands` (`start`, `restart`), `RoomConnection` (`commands`, `join`, `dispose`) and `ConnectRoom`, the factory `RoomScreen` calls with the store and route.
-- `offlineRoom.ts`: `createOfflineRoom(store, route)`, a `ConnectRoom`, plays the server's part for one solo player until Step 6. Creating it changes nothing; `join()` joins as host in `waiting`, `start` and `restart` begin a new local round, and a top-out ends the round with `solo_top_out` and no winner, as the server would. `dispose()` stops watching for top-out, and joining again replaces the old watcher.
+- `roomCommands.ts`: `RoomCommands` (`start`, `restart`), `RoomConnection` (`commands`, `pieceSource`, `join`, `dispose`) and `ConnectRoom`, the factory `RoomScreen` calls with the store and route. The server-backed `ConnectRoom` is `createSocketRoom` in `src/net/`.
+- `playReports.ts`: `playReports(before, after)`, a pure function that says what the server must hear about one change of the board: a spectrum after a lock or a penalty insertion, a 1–4 line clear, a first top-out.
+- `offlineRoom.ts`: `createOfflineRoom(pieceSource)` returns a `ConnectRoom` that plays the server's part for one solo player, for tests and the UI without a server. Creating it changes nothing; `join()` joins as host in `waiting`, `start` and `restart` begin a new local round, and a top-out ends the round with `solo_top_out` and no winner, as the server would. `dispose()` stops watching for top-out, and joining again replaces the old watcher.
 
 ## Behavior
 
@@ -33,4 +34,4 @@ Runs a round on top of the store. The reducers in `src/store` enforce the rules;
 | Reply after unmount, top-out or a new round | Dropped                                                                                   |
 | Game over for another round                 | Ignored; the loop keeps running                                                           |
 
-`main.tsx` passes `createOfflineRoom` and the local piece source to `App`. Step 6 replaces both with the socket and the server's `piece:request`.
+`main.tsx` passes `createSocketRoom(openGameSocket)`: pieces come from the server's `piece:request`. The batch of 8 and the refill below 4 buffered pieces are kept from Step 4. The protocol only suggests 5 and 2; the larger margin keeps a hard-dropping player from waiting on a round trip, and both stay within the 1–16 limit.

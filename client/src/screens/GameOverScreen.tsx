@@ -1,5 +1,6 @@
 import type { GameOverReason, PlayerSummary } from '@red-tetris/shared'
 import { useSelector } from 'react-redux'
+import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
 import { Opponents } from '../components/Opponents'
 import type { RoomCommands } from '../game/roomCommands'
@@ -36,6 +37,7 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
         <p>{winnerText(winner, playerId)}</p>
         {reason !== null && <p>{REASON_TEXT[reason]}</p>}
       </div>
+      <CommandError />
       {isHost ? (
         <button
           type="button"

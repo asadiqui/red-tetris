@@ -6,6 +6,7 @@ import { createLocalPieceSource } from '../game/pieceSource'
 import type { RoomCommands } from '../game/roomCommands'
 import { alwaysPick } from '../test/pieces'
 import { member, renderWithStore } from '../test/renderWithStore'
+import { DisconnectedScreen } from './DisconnectedScreen'
 import { ErrorScreen } from './ErrorScreen'
 import { GameInProgressScreen } from './GameInProgressScreen'
 import { GameOverScreen } from './GameOverScreen'
@@ -83,6 +84,53 @@ describe('LobbyScreen', () => {
     })
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for the host to start')
+  })
+})
+
+describe('DisconnectedScreen', () => {
+  it('says the connection is gone and that a reload joins again', () => {
+    render(<DisconnectedScreen />)
+    expect(screen.getByRole('heading', { name: 'Connection lost' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Reload this page to join again')
+  })
+})
+
+describe('command errors', () => {
+  const refused = { code: 'HOST_ONLY', message: 'Only the host can start' } as const
+  const session = {
+    room: 'red',
+    playerId: 'me',
+    players: [me({ host: true }), bob()],
+    lastError: refused,
+  }
+
+  it('shows the last refused command on the lobby', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { ...session, phase: 'waiting' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the host can start')
+  })
+
+  it('shows the last refused command on the game-over screen', () => {
+    renderWithStore(<GameOverScreen commands={commands()} />, {
+      session: { ...session, phase: 'over' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the host can start')
+  })
+
+  it('shows the last refused command while playing', () => {
+    renderWithStore(<PlayingScreen pieceSource={createLocalPieceSource(alwaysPick('T'))} />, {
+      session: { ...session, phase: 'running', roundId: 'r1' },
+      play: { roundId: 'r1' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the host can start')
+  })
+
+  it('shows no alert when nothing was refused', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { ...session, phase: 'waiting', lastError: null },
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 

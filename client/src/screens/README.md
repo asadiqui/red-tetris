@@ -39,8 +39,9 @@ Every rejection explains the problem and the expected `/<room>/<player_name>` sh
 | valid   | `over`            | `GameOverScreen`: winner or "No winner", reason, final board and spectrums, Restart (host only) |
 | valid   | `locked`          | `GameInProgressScreen` (join refused with `ROOM_LOCKED`)                                        |
 | valid   | `error`           | `ErrorScreen` with `lastError.message`                                                          |
+| valid   | `disconnected`    | `DisconnectedScreen`: the connection was lost or never opened; reload to join again             |
 
-Start and Restart call the connection's `RoomCommands`. `RoomConnection` and `ConnectRoom` are in `src/game/roomCommands.ts`. `main.tsx` passes `createOfflineRoom` for offline play; Step 6 passes a socket connection that sends `room:join`, `game:start` and `game:restart`.
+Start and Restart call the connection's `RoomCommands`, and `PlayingScreen` gets the connection's `pieceSource`. `RoomConnection` and `ConnectRoom` are in `src/game/roomCommands.ts`. `main.tsx` passes `createSocketRoom(openGameSocket)` from `src/net/`; tests use `createOfflineRoom(pieceSource)` or a fake connection. The lobby, playing and game-over screens show the last command the server refused (`CommandError`, from `session.lastError`).
 
 ## Components
 

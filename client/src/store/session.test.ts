@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { deepFreeze } from '../test/boardArt'
 import {
   connectionChanged,
+  connectionLost,
   errorReported,
   gameOver,
   hostChanged,
@@ -266,5 +267,32 @@ describe('sessionReducer', () => {
       roundStarted({ roundId: 'round-2', players: [] }),
     ]
     expect(() => actions.reduce(sessionReducer, state)).not.toThrow()
+  })
+})
+
+describe('connectionLost', () => {
+  it('moves any phase to disconnected and marks the connection closed', () => {
+    const running = deepFreeze({
+      ...initialSessionState,
+      connection: 'connected' as const,
+      phase: 'running' as const,
+      roundId: ROUND,
+    })
+    const lost = sessionReducer(running, connectionLost())
+    expect(lost.phase).toBe('disconnected')
+    expect(lost.connection).toBe('disconnected')
+    expect(lost.roundId).toBe(ROUND)
+  })
+})
+
+describe('roundStarted and errors', () => {
+  it('clears the last command error when a round starts', () => {
+    const refused = deepFreeze({
+      ...initialSessionState,
+      phase: 'over' as const,
+      lastError: { code: 'GAME_NOT_OVER' as const, message: 'Not over' },
+    })
+    const started = sessionReducer(refused, roundStarted({ roundId: ROUND, players: [] }))
+    expect(started.lastError).toBeNull()
   })
 })
