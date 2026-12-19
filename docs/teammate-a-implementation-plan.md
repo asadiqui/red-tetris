@@ -209,14 +209,38 @@ The frozen protocol requires rejecting an “unreasonably far” index but does 
 
 - Validate a spectrum as exactly ten integer heights from 0 through 20, with increasing per-player/per-round sequence numbers.
 - Relay accepted spectrum updates to other room members, excluding the sender. Ignore stale sequence numbers and reset sequence state on each round.
-- Validate line-clear event IDs, counts, round identity, and active sender. Compute max(0, n - 1); a one-line clear emits no penalty event.
+- Validate opaque IDs as 1–64 characters, including `roundId` and top-out/line-clear `eventId`, and validate line-clear counts, round identity, and active sender.
+- Retain at most 4,096 distinct line-clear event IDs per player per round; replay accepted IDs even at the limit, and reject new IDs after the cap. This aligns the cache bound with Step 5's piece cap and is an implementation safeguard, not a protocol limit.
+- Bound the socket-connection request acknowledgement cache at 16,384 unique request IDs. Keep accepted entries for the lifetime of the socket so the frozen request-ID replay/reuse behavior remains intact; reject new IDs after the cap, and store a digest of the canonical payload rather than retaining the payload text. This connection quota is an implementation safeguard, not a protocol limit.
+- Compute max(0, n - 1); a one-line clear emits no penalty event.
 - Send penalty:received only to active opponents, never the sender or eliminated players. Deduplicate repeated clear IDs. The client owns row insertion.
 
-**Acceptance / tests:** Cover valid and malformed spectra, stale and newer sequences, sender exclusion, room isolation, round resets, line counts 1–4, zero-penalty behavior, opponent targeting, eliminated recipients, stale rounds, invalid senders, and duplicate event IDs.
+**Acceptance / tests:** Cover valid and malformed spectra, stale and newer sequences, sender exclusion, room isolation, round resets, line counts 1–4, zero-penalty behavior, opponent targeting, eliminated recipients, stale rounds, invalid senders, 64-character ID boundaries, per-player line-event caps, duplicate-event replay at the cap, and the per-socket request-cache cap without evicting old request IDs. Verify that one player's line-event quota does not consume another player's quota and that new commands are rejected only after the socket cache fills.
+
+| Event and state | Expected result |
+|---|---|
+| Either command from a socket without membership | `NOT_IN_ROOM`; no room state changes. |
+| Missing/invalid `requestId`, `roundId`, `sequence`, or `eventId` | `BAD_REQUEST`; no state changes. |
+| Spectrum has anything other than ten integer heights in 0–20 | `INVALID_SPECTRUM`; no update or relay. |
+| Line-clear count is not an integer from 1 through 4 | `INVALID_LINE_COUNT`; no event is recorded or penalty sent. |
+| Structurally valid event outside a running round | `GAME_NOT_RUNNING`. |
+| Running round but stale/unknown `roundId` | `ROUND_MISMATCH`; no update or penalty. |
+| Current-round spectrum sequence is equal to or below the player's last accepted sequence | Success `{ ignored: true }`; do not relay. |
+| Current-round spectrum sequence is newer | Store sequence and relay payload to other room members, excluding sender; success data is empty because accepted-update data is unspecified by the protocol. |
+| New current-round spectrum or line-clear event from an eliminated member | `PLAYER_NOT_ACTIVE`; no relay or penalty. |
+| Current-round line-clear event ID was already accepted for this player | Return its original `{ penaltyCount }`; do not send another penalty, even if a retry uses a different request ID or arrives after elimination/game-over in that same round. |
+| New line-clear count is 1 | Store event and return `{ penaltyCount: 0 }`; send no penalty event. |
+| New line-clear count is 2–4 | Store event and return `{ penaltyCount: count - 1 }`; send that many indestructible rows to every other active room member, never sender/eliminated members. |
+
+Both commands validate membership and required payload shape first. Spectrum updates then require a running phase, current round, and active player. Line clears validate count, then check phase, round, and active player; a previously accepted event ID in the current round returns its stored result before phase/active checks, including after that round ends. Count is validated before deduplication. This preserves retry behavior without repeating a penalty.
 
 **Dependencies / risks:** The server accepts the client-reported line-clear/top-out facts according to the frozen protocol; it does not reproduce board state to adjudicate them. Do not calculate the spectrum or insert rows server-side.
 
+The frozen contract requires request-ID replay for the socket connection but does not state a retention quota, opaque-ID maximum beyond `requestId`, or per-round line-event quota. The implementation limits (16,384 unique command IDs per socket and 4,096 line-clear IDs per player per round) preserve replay for all accepted IDs while bounding retained state. The existing `BAD_REQUEST` code reports limit exhaustion; no shared types or frozen protocol text are changed.
+
 **Documentation:** Document only tested server relay behavior and link to the protocol payload sections.
+
+**Execution record (branch `feat/step6-spectrum-penalties`, stacked on Steps 4–5):** Retained the lifecycle and bounded shared piece-sequence behavior while adding spectrum relay and `max(0, count - 1)` penalty routing. Server opaque identifiers accept 1–64 characters. The per-socket command replay cache is bounded at 16,384 distinct request IDs without evicting accepted IDs; stored fingerprints are SHA-256 digests rather than payload strings. Per-player/per-round line-clear event history is capped at 4,096 IDs, with accepted duplicate IDs replaying the original result even at capacity. New commands/events beyond these implementation limits receive `BAD_REQUEST`; the frozen protocol and shared types were not changed. Tests cover ID length, replay at each cap, cache overflow, per-player quota isolation, spectrum validation/relay, line counts and recipient targeting, inactive players, and inherited lifecycle/piece behavior. `README.md` and this plan document the limits as implementation choices. On Node.js 26.14.0/npm 11.21.3, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm test` (262 client and 39 server tests), `npm run build`, `npm run coverage`, and `git diff --check` passed. Client coverage: 100% statements, branches, functions, and lines. Server coverage: 94.87% statements, 93.8% branches, 98.73% functions, and 95.92% lines. Server integration tests and coverage used loopback TCP access.
 
 ### Step 7 — Connect Socket.IO to HTTP and serve the SPA
 

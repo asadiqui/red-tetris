@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PieceDescriptor } from '@red-tetris/shared'
 import { DomainError, Game, Piece, Player } from './index.js'
+import { validateOpaqueId } from './validation.js'
 
 const pieceDescriptor = (overrides: Partial<PieceDescriptor> = {}): PieceDescriptor => ({
   roundId: 'round-1',
@@ -23,6 +24,13 @@ function expectDomainError(action: () => unknown, code: DomainError['code']): vo
     expect((error as DomainError).code).toBe(code)
   }
 }
+
+describe('opaque identifiers', () => {
+  it('accepts identifiers up to 64 characters and rejects longer values', () => {
+    expect(validateOpaqueId('i'.repeat(64), 'id')).toBe('i'.repeat(64))
+    expect(() => validateOpaqueId('i'.repeat(65), 'id')).toThrow(DomainError)
+  })
+})
 
 describe('Player', () => {
   it('uses a class prototype and normalizes valid room and display names', () => {
