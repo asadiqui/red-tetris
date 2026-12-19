@@ -135,11 +135,34 @@ The follow-up review added npm `engine-strict=true` so the declared Node/npm ran
 - End a multiplayer round when one active player remains; use no_active_players when none remain. Apply the frozen solo_top_out behavior for the single-player case.
 - Broadcast game:started, game:restarted, player:eliminated, and exactly one game:over with the frozen payloads.
 
-**Acceptance / tests:** Test solo and multiplayer start, non-host/duplicate start rejection, running join rejection, join while over, host-only restart, fresh round IDs, reset active/spectrum/sequence state, repeated top-out, stale-round top-out rejection, disconnect elimination, one-survivor winner, no-active-player result, solo top-out, and exactly one game:over per round.
+**Behavior decision matrix (from protocol sections 4, 5.1, 5.2 and 5.6):**
+
+| Command or event | Membership / phase / actor | Expected result |
+|---|---|---|
+| `game:start` | Not joined | `NOT_IN_ROOM`; no state change or broadcast. |
+| `game:start` | Joined, `waiting`, non-host | `HOST_ONLY`; no state change or broadcast. |
+| `game:start` | Joined, `waiting`, host | Start a fresh round, activate connected members, acknowledge `{roundId, players}`, and emit one room-scoped `game:started`. |
+| `game:start` | Joined, `running` or `over` | `GAME_ALREADY_RUNNING`; no state change or broadcast. |
+| `game:restart` | Not joined | `NOT_IN_ROOM`; no state change or broadcast. |
+| `game:restart` | Joined, `waiting` or `running` | `GAME_NOT_OVER`; no state change or broadcast. |
+| `game:restart` | Joined, `over`, non-host | `HOST_ONLY`; no state change or broadcast. |
+| `game:restart` | Joined, `over`, host | Start a fresh round with all currently connected members active, acknowledge `{roundId, players}`, and emit one room-scoped `game:restarted`. |
+| `player:topOut` | Not joined, malformed IDs, stale round while running, or a waiting/over round | Return respectively `NOT_IN_ROOM`, `BAD_REQUEST`, `ROUND_MISMATCH`, or `GAME_NOT_RUNNING`; do not alter the current round. |
+| `player:topOut` | Current round running, player active | Mark inactive; emit one `player:eliminated`; finish with `last_player` if one active member remains, `solo_top_out` for a solo top-out, or `no_active_players` if a multiplayer round has none. Otherwise keep running. |
+| `player:topOut` | Current round, same previously accepted `eventId` | Acknowledge success, including after the round ends; do not emit another elimination or game-over event. |
+| `player:topOut` | Current round running, player inactive with a new `eventId` | Return `PLAYER_NOT_ACTIVE`; do not emit another elimination or game-over event. |
+| `room:leave` or disconnect | `running` | Decide and store the round result as part of member removal; after a graceful leave completes, emit membership/host changes and then `game:over`. A departure is not a solo top-out. |
+| `room:leave` or disconnect | `waiting` or `over` | Remove the member and apply host migration; do not emit `game:over`. |
+
+For every command, retrying an identical `requestId` replays the original acknowledgement without repeating events; reusing it for different command data returns `REQUEST_ID_REUSED`.
+
+**Acceptance / tests:** Test solo and multiplayer start, non-host/duplicate start rejection, running join rejection, join while over, host-only restart, fresh round IDs, active-state reset, repeated top-out, stale-round top-out rejection, disconnect and leave elimination, one-survivor winner, no-active-player result, solo top-out, and exactly one game:over per round. Game's existing domain tests verify sequence reset; spectrum relay counters are introduced and tested in Step 6, while the client resets its spectrum state on the start/restart events per the protocol.
 
 **Dependencies / risks:** Use the frozen rules for roster, disconnect, winner reason, and solo top-out. Keep room membership after a top-out so eliminated players can spectate until game:over.
 
 **Documentation:** Keep README lifecycle descriptions aligned with the tested state transitions and event names.
+
+**Execution record (branch `feat/step4-game-lifecycle`):** Added the `game:start`, `game:restart`, and `player:topOut` Socket.IO commands with server-side membership, host, phase, round, and ID validation. Start/restart use injected opaque round IDs, reset connected players through the existing `Game` transitions, acknowledge the active roster, and emit room-scoped lifecycle events. Top-out acknowledgements are deduplicated by player and round: a repeated accepted `eventId` succeeds without another broadcast, while a new event ID from an inactive player returns `PLAYER_NOT_ACTIVE`. Waiting-phase top-out returns `GAME_NOT_RUNNING` before any round mismatch check. Round completion is decided synchronously when membership changes; graceful leave emits its completion event after the socket leaves and membership/host notifications are sent. `Game.roundPlayerCount` preserves the original round size when deciding whether a top-out was solo. Added protocol-derived tests for waiting-phase top-out, duplicate and new event IDs before and after game over, and the existing lifecycle cases. `docs/protocol.md`, shared types, and client code were not changed. On Node.js 26.14.0/npm 11.21.3, the room test file passed (11 tests), `npm run typecheck`, `npm run lint`, `npm run build`, and server coverage passed. Server coverage: 93.65% statements, 91.92% branches, 100% functions, and 94.73% lines. The first restricted-sandbox test attempt was blocked by `listen EPERM`; successful tests and coverage used loopback TCP access.
 
 ### Step 5 — Provide one room-scoped deterministic piece sequence
 

@@ -2,11 +2,14 @@ import type {
   Ack,
   AckFailure,
   ClientToServerEvents,
+  GameOverPayload,
   RoomJoinData,
   ServerToClientEvents,
 } from '@red-tetris/shared'
+import { randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
+import { validateOpaqueId } from './domain/validation.js'
 
 type ServerSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type Membership = { game: Game; player: Player }
@@ -44,9 +47,11 @@ function validateRequestId(payload: unknown): asserts payload is { requestId: st
 export function registerRoomHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   createPlayerId: () => string,
+  createRoundId: () => string = randomUUID,
 ): void {
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
+  const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 
   io.on('connection', (socket: ServerSocket) => {
     const requests = new Map<string, RequestCacheEntry>()
@@ -137,6 +142,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const departure = game.removePlayer(player.playerId)
         memberships.delete(socket.id)
+        const gameOver = finishRoundIfEnded(game)
         await socket.leave(transportRoom(game.room))
         if (game.players.length === 0) games.delete(game.room)
         io.to(transportRoom(game.room)).emit('room:playerLeft', {
@@ -147,7 +153,73 @@ export function registerRoomHandlers(
         if (departure.hostChanged && departure.host) {
           io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
         }
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: { room: game.room } }
+      })
+    })
+
+    socket.on('game:start', (payload, ack) => {
+      runCommand('game:start', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        const roundId = createRoundId()
+        game.startRound(player.playerId, roundId)
+        topOutEventIds.set(game, new Map())
+        const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
+        io.to(transportRoom(game.room)).emit('game:started', data)
+        return { ok: true, data }
+      })
+    })
+
+    socket.on('game:restart', (payload, ack) => {
+      runCommand('game:restart', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        const roundId = createRoundId()
+        game.restartRound(player.playerId, roundId)
+        topOutEventIds.set(game, new Map())
+        const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
+        io.to(transportRoom(game.room)).emit('game:restarted', data)
+        return { ok: true, data }
+      })
+    })
+
+    socket.on('player:topOut', (payload, ack) => {
+      runCommand('player:topOut', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        validateOpaqueId(payload.roundId, 'roundId')
+        validateOpaqueId(payload.eventId, 'eventId')
+        const sameRound = game.roundId === payload.roundId
+        const playerEventIds = sameRound ? topOutEventIds.get(game)?.get(player.playerId) : undefined
+        if (playerEventIds?.has(payload.eventId)) return { ok: true, data: {} }
+        if (game.phase !== 'running') {
+          throw new DomainError('GAME_NOT_RUNNING', 'Top-out can only be reported during a running round')
+        }
+        if (!sameRound) {
+          throw new DomainError('ROUND_MISMATCH', 'Top-out belongs to a different round')
+        }
+        if (!player.active) {
+          throw new DomainError('PLAYER_NOT_ACTIVE', 'Player has already been eliminated from this round')
+        }
+
+        game.eliminatePlayer(player.playerId)
+        const events = topOutEventIds.get(game) ?? new Map<string, Set<string>>()
+        const eventsForPlayer = events.get(player.playerId) ?? new Set<string>()
+        eventsForPlayer.add(payload.eventId)
+        events.set(player.playerId, eventsForPlayer)
+        topOutEventIds.set(game, events)
+        io.to(transportRoom(game.room)).emit('player:eliminated', {
+          roundId: payload.roundId,
+          ...player.toSummary(),
+          reason: 'top_out',
+        })
+        const gameOver = finishRoundIfEnded(game, true)
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
+        return { ok: true, data: {} }
       })
     })
 
@@ -166,8 +238,28 @@ export function registerRoomHandlers(
       if (departure.hostChanged && departure.host) {
         io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
       }
+      const gameOver = finishRoundIfEnded(game)
+      if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
     })
   })
+}
+
+function finishRoundIfEnded(game: Game, soloTopOut = false): GameOverPayload | null {
+  const roundId = game.roundId
+  if (game.phase !== 'running' || roundId === null) return null
+  const activePlayers = game.players.filter((player) => player.active)
+  if (activePlayers.length > 1) return null
+
+  const reason = activePlayers.length === 1
+    ? 'last_player'
+    : soloTopOut && game.roundPlayerCount === 1
+      ? 'solo_top_out'
+      : 'no_active_players'
+  const winnerId = reason === 'last_player' ? activePlayers[0].playerId : null
+  game.finishRound(reason, winnerId)
+  return reason === 'last_player'
+    ? { roundId, reason, winner: activePlayers[0].toSummary() }
+    : { roundId, reason, winner: null }
 }
 
 function toRoomPlayer(player: Player) {

@@ -191,6 +191,15 @@ describe('Game', () => {
     expectDomainError(() => empty.finishRound('no_active_players', 'unknown'), 'BAD_REQUEST')
     empty.finishRound('no_active_players', null)
     expect(empty.phase).toBe('over')
+
+    const multiplayerEmpty = new Game('multiplayer-empty')
+    multiplayerEmpty.addPlayer(player('multi-a', 'multiplayer-empty'))
+    multiplayerEmpty.addPlayer(player('multi-b', 'multiplayer-empty', 'Bob'))
+    multiplayerEmpty.startRound('multi-a', 'multi-empty-round')
+    multiplayerEmpty.eliminatePlayer('multi-a')
+    multiplayerEmpty.eliminatePlayer('multi-b')
+    multiplayerEmpty.finishRound('no_active_players', null)
+    expect(multiplayerEmpty.phase).toBe('over')
     expectDomainError(() => new Game('  '), 'BAD_REQUEST')
   })
 
