@@ -41,6 +41,10 @@ export class Game {
     return this.#roundId
   }
 
+  get roundPlayerCount(): number {
+    return this.#roundPlayerCount
+  }
+
   get winner(): PlayerSummary | null {
     return this.#winner ? { ...this.#winner } : null
   }
