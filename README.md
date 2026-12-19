@@ -37,7 +37,11 @@ From the repository root:
 
 ## Server piece sequence
 
-The `piece:request` Socket.IO handler in `server/src/rooms.ts` reads from the requesting socket's room and the active round. Send `{ "roundId": "round-id", "fromIndex": 0, "count": 2 }`; the acknowledgement is `{ "ok": true, "data": { "pieces": [ ... ] } }`. Each round caches descriptors by zero-based index, so overlapping or later requests from another room member return the same descriptor at a given index. No request ID is sent for this read, as specified in `docs/protocol.md` section 2. The server validates the range and does not calculate shape rotations or board state. Requests may begin at most 64 indices beyond the current sequence end; this bounded lookahead is an implementation choice for section 5.3's unspecified “unreasonably far past” limit.
+The `piece:request` Socket.IO handler in `server/src/rooms.ts` reads from the requesting socket's room and the active round. Send `{ "roundId": "round-id", "fromIndex": 0, "count": 2 }`; the acknowledgement is `{ "ok": true, "data": { "pieces": [ ... ] } }`. Each round caches descriptors by zero-based index, so overlapping or later requests from another room member return the same descriptor at a given index. No request ID is sent for this read, as specified in `docs/protocol.md` section 2. Only active players may request pieces. The server validates the range and does not calculate shape rotations or board state. Requests may begin at most 64 indices beyond the current sequence end, and each round is capped at 4,096 pieces. These are server resource limits chosen for section 5.3's unspecified “unreasonably far past” limit; they are not additional PDF requirements.
+
+## Server request and event limits
+
+Opaque server identifiers are limited to 1–64 characters. To preserve the protocol's connection-scoped request-ID replay behavior without retaining an unbounded cache, each socket can use at most 16,384 distinct acknowledged command IDs; existing IDs continue to replay their result, and later new IDs receive `BAD_REQUEST`. Line-clear event IDs are retained up to 4,096 per player per round; accepted duplicates continue to replay their original result, while new events beyond the limit receive `BAD_REQUEST`. These are server resource bounds, not changes to `docs/protocol.md`.
 
 ## Server spectrum and penalties
 

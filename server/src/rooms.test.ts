@@ -17,6 +17,7 @@ import type {
   TopOutData,
 } from '@red-tetris/shared'
 import { createGameServer } from './index.js'
+import { MAX_CACHED_COMMANDS_PER_SOCKET, MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND } from './rooms.js'
 
 type TestClient = ClientSocket<ServerToClientEvents, ClientToServerEvents>
 
@@ -217,6 +218,8 @@ describe('Socket.IO room membership', () => {
     const guest = await client()
     await join(host, 'start-host-join', 'lifecycle', 'Host')
     await join(guest, 'start-guest-join', 'lifecycle', 'Guest')
+    expect(await topOut(host, 'topout-waiting', 'round-1', 'waiting-event'))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
     expect(await start(guest, 'start-nonhost')).toMatchObject({ ok: false, error: { code: 'HOST_ONLY' } })
     expect(await restart(host, 'restart-waiting')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
 
@@ -256,6 +259,10 @@ describe('Socket.IO room membership', () => {
     expect(await topOut(guest, 'restart-guest-out', started.data.roundId, 'guest-out-1')).toEqual({ ok: true, data: {} })
     expect(await eliminated).toMatchObject({ playerId: 'server-player-2', reason: 'top_out' })
     expect(await over).toEqual({ roundId: started.data.roundId, reason: 'last_player', winner: { playerId: 'server-player-1', playerName: 'Host' } })
+    expect(await topOut(guest, 'restart-guest-out-retry', started.data.roundId, 'guest-out-1'))
+      .toEqual({ ok: true, data: {} })
+    expect(await topOut(guest, 'restart-guest-out-new', started.data.roundId, 'guest-out-2'))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
 
     const lateJoiner = await client()
     const joined = await join(lateJoiner, 'restart-late-join', 'restart-room', 'Late')
@@ -546,6 +553,47 @@ describe('Socket.IO room membership', () => {
       .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
   })
 
+  it('rejects piece requests from an eliminated player', async () => {
+    await setup()
+    const host = await client()
+    const eliminated = await client()
+    const survivor = await client()
+    await join(host, 'inactive-piece-host-join', 'inactive-piece', 'Host')
+    await join(eliminated, 'inactive-piece-eliminated-join', 'inactive-piece', 'Eliminated')
+    await join(survivor, 'inactive-piece-survivor-join', 'inactive-piece', 'Survivor')
+    const started = await start(host, 'inactive-piece-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    expect(await topOut(eliminated, 'inactive-piece-topout', started.data.roundId, 'inactive-piece-event'))
+      .toEqual({ ok: true, data: {} })
+    expect(await requestPieces(eliminated, { roundId: started.data.roundId, fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
+    const hostPiece = await requestPieces(host, { roundId: started.data.roundId, fromIndex: 0, count: 1 })
+    const survivorPiece = await requestPieces(survivor, { roundId: started.data.roundId, fromIndex: 0, count: 1 })
+    expect(survivorPiece).toEqual(hostPiece)
+  })
+
+  it('enforces the absolute piece-sequence limit at the end of a long round', async () => {
+    await setup()
+    const host = await client()
+    await join(host, 'piece-limit-join', 'piece-limit', 'Host')
+    const started = await start(host, 'piece-limit-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    let cachedEnd = 0
+    while (cachedEnd < 4096) {
+      const fromIndex = Math.min(cachedEnd + 64, 4080)
+      const count = Math.min(16, 4096 - fromIndex)
+      const response = await requestPieces(host, { roundId: started.data.roundId, fromIndex, count })
+      expect(response.ok).toBe(true)
+      cachedEnd = fromIndex + count
+    }
+    expect(await requestPieces(host, { roundId: started.data.roundId, fromIndex: 4096, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    expect(await requestPieces(host, { roundId: started.data.roundId, fromIndex: 4095, count: 1 }))
+      .toMatchObject({ ok: true, data: { pieces: [{ index: 4095 }] } })
+  })
+
   it('handles top-out idempotently, rejects stale rounds, and ends on the last active player', async () => {
     await setup()
     const alice = await client()
@@ -558,6 +606,8 @@ describe('Socket.IO room membership', () => {
     if (!started.ok) throw new Error('Expected round to start')
     expect(await topOut(bob, 'topout-stale', 'old-round', 'stale')).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
     expect(await topOut(bob, 'topout-bad-event', started.data.roundId, '')).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    expect(await topOut(bob, 'topout-long-event', started.data.roundId, 'e'.repeat(65)))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
 
     const aliceEliminated = listen<PlayerEliminatedPayload>(alice, 'player:eliminated')
     const bobSeesElimination = listen<PlayerEliminatedPayload>(bob, 'player:eliminated')
@@ -571,6 +621,8 @@ describe('Socket.IO room membership', () => {
     const duplicateElimination = listen<PlayerEliminatedPayload>(alice, 'player:eliminated', 60).then(() => false).catch(() => true)
     expect(await topOut(alice, 'topout-alice-retry', started.data.roundId, 'alice-event')).toEqual({ ok: true, data: {} })
     expect(await duplicateElimination).toBe(true)
+    expect(await topOut(alice, 'topout-alice-new-event', started.data.roundId, 'alice-event-new'))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
 
     const gameOver = listen<GameOverPayload>(carol, 'game:over')
     const bobEvent = listen<PlayerEliminatedPayload>(carol, 'player:eliminated')
@@ -656,5 +708,48 @@ describe('Socket.IO room membership', () => {
     const over = listen<GameOverPayload>(other, 'game:over', 60).then(() => false).catch(() => true)
     solo.disconnect()
     expect(await over).toBe(true)
+  })
+
+  it('caps unique command acknowledgements per socket without evicting retry history', async () => {
+    await setup()
+    const socket = await client()
+
+    for (let offset = 0; offset < MAX_CACHED_COMMANDS_PER_SOCKET; offset += 256) {
+      const batch = Array.from({ length: 256 }, (_, index) => start(socket, `cache-${offset + index}`))
+      const responses = await Promise.all(batch)
+      expect(responses.every((response) => !response.ok && response.error.code === 'NOT_IN_ROOM')).toBe(true)
+    }
+
+    expect(await start(socket, 'cache-0')).toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+    expect(await join(socket, 'cache-0', 'other', 'Other'))
+      .toMatchObject({ ok: false, error: { code: 'REQUEST_ID_REUSED' } })
+    expect(await start(socket, 'cache-overflow'))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+  })
+
+  it('caps line-clear event history per player per round while replaying accepted events', async () => {
+    await setup()
+    const host = await client()
+    const bob = await client()
+    await join(host, 'line-cache-join', 'line-cache', 'Host')
+    await join(bob, 'line-cache-bob-join', 'line-cache', 'Bob')
+    const started = await start(host, 'line-cache-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    for (let offset = 0; offset < MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND; offset += 256) {
+      const batch = Array.from({ length: 256 }, (_, index) => {
+        const eventNumber = offset + index
+        return reportLines(host, `line-cache-r-${eventNumber}`, started.data.roundId, `line-cache-e-${eventNumber}`, 1)
+      })
+      const responses = await Promise.all(batch)
+      expect(responses.every((response) => response.ok && response.data.penaltyCount === 0)).toBe(true)
+    }
+
+    expect(await reportLines(host, 'line-cache-replay', started.data.roundId, 'line-cache-e-0', 4))
+      .toEqual({ ok: true, data: { penaltyCount: 0 } })
+    expect(await reportLines(host, 'line-cache-overflow', started.data.roundId, 'line-cache-overflow-event', 1))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    expect(await reportLines(bob, 'line-cache-bob-first', started.data.roundId, 'line-cache-bob-event', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0 } })
   })
 })
