@@ -39,6 +39,14 @@ From the repository root:
 
 The `piece:request` Socket.IO handler in `server/src/rooms.ts` reads from the requesting socket's room and the active round. Send `{ "roundId": "round-id", "fromIndex": 0, "count": 2 }`; the acknowledgement is `{ "ok": true, "data": { "pieces": [ ... ] } }`. Each round caches descriptors by zero-based index, so overlapping or later requests from another room member return the same descriptor at a given index. No request ID is sent for this read, as specified in `docs/protocol.md` section 2. Only active players may request pieces. The server validates the range and does not calculate shape rotations or board state. Requests may begin at most 64 indices beyond the current sequence end, and each round is capped at 4,096 pieces. These are server resource limits chosen for section 5.3's unspecified “unreasonably far past” limit; they are not additional PDF requirements.
 
+## Server request and event limits
+
+Opaque server identifiers are limited to 1–64 characters. To preserve the protocol's connection-scoped request-ID replay behavior without retaining an unbounded cache, each socket can use at most 16,384 distinct acknowledged command IDs; existing IDs continue to replay their result, and later new IDs receive `BAD_REQUEST`. Line-clear event IDs are retained up to 4,096 per player per round; accepted duplicates continue to replay their original result, while new events beyond the limit receive `BAD_REQUEST`. These are server resource bounds, not changes to `docs/protocol.md`.
+
+## Server spectrum and penalties
+
+The server validates ten spectrum heights in the 0–20 range and relays only newer per-player, per-round updates to the sender's room peers. It trusts the client's board and spectrum calculations. For `game:linesCleared`, it computes `max(0, count - 1)` and sends `penalty:received` only to active opponents; the client applies those rows. The frozen payloads and error rules are in `docs/protocol.md` sections 5.4–5.5.
+
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 
 The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). The server listens on `PORT` (default 3004); `/health` returns a minimal readiness response. The client dev server proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).
