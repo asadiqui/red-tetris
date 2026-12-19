@@ -22,6 +22,8 @@ export type PieceTypePicker = () => PieceType
 const transportRoom = (room: string) => `red-tetris:${room}`
 const PIECE_TYPES: readonly PieceType[] = ['I', 'J', 'L', 'O', 'S', 'T', 'Z']
 const MAX_PIECE_LOOKAHEAD = 64
+const MAX_PIECES_PER_ROUND = 4096
+const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 
 function randomPieceType(): PieceType {
   return PIECE_TYPES[randomInt(PIECE_TYPES.length)]
@@ -152,6 +154,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const departure = game.removePlayer(player.playerId)
         memberships.delete(socket.id)
+        const gameOver = finishRoundIfEnded(game)
         await socket.leave(transportRoom(game.room))
         if (game.players.length === 0) games.delete(game.room)
         io.to(transportRoom(game.room)).emit('room:playerLeft', {
@@ -162,7 +165,7 @@ export function registerRoomHandlers(
         if (departure.hostChanged && departure.host) {
           io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
         }
-        finishIfRoundEnded(io, game)
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: { room: game.room } }
       })
     })
@@ -174,6 +177,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const roundId = createRoundId()
         game.startRound(player.playerId, roundId)
+        topOutEventIds.set(game, new Map())
         const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
         io.to(transportRoom(game.room)).emit('game:started', data)
         return { ok: true, data }
@@ -187,6 +191,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const roundId = createRoundId()
         game.restartRound(player.playerId, roundId)
+        topOutEventIds.set(game, new Map())
         const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
         io.to(transportRoom(game.room)).emit('game:restarted', data)
         return { ok: true, data }
@@ -219,13 +224,16 @@ export function registerRoomHandlers(
         if (game.roundId !== roundId) {
           throw new DomainError('ROUND_MISMATCH', 'Piece request belongs to a different round')
         }
+        if (!membership.player.active) {
+          throw new DomainError('PLAYER_NOT_ACTIVE', 'Player has already been eliminated from this round')
+        }
 
         const startIndex = fromIndex as number
         const endIndex = startIndex + (count as number)
-        if (!Number.isSafeInteger(endIndex)) {
-          throw new DomainError('BAD_REQUEST', 'Requested piece range is too large')
+        if (!Number.isSafeInteger(endIndex) || endIndex > MAX_PIECES_PER_ROUND) {
+          throw new DomainError('BAD_REQUEST', `Requested piece range exceeds the ${MAX_PIECES_PER_ROUND}-piece round limit`)
         }
-        let sequenceLength = game.pieceSequence.length
+        let sequenceLength = game.pieceCount
         if (startIndex - sequenceLength > MAX_PIECE_LOOKAHEAD) {
           throw new DomainError('BAD_REQUEST', 'Requested index is too far past the cached sequence')
         }
@@ -260,21 +268,32 @@ export function registerRoomHandlers(
         const { game, player } = membership
         validateOpaqueId(payload.roundId, 'roundId')
         validateOpaqueId(payload.eventId, 'eventId')
-        if (game.roundId !== payload.roundId) {
-          throw new DomainError('ROUND_MISMATCH', 'Top-out belongs to a different round')
-        }
+        const sameRound = game.roundId === payload.roundId
+        const playerEventIds = sameRound ? topOutEventIds.get(game)?.get(player.playerId) : undefined
+        if (playerEventIds?.has(payload.eventId)) return { ok: true, data: {} }
         if (game.phase !== 'running') {
           throw new DomainError('GAME_NOT_RUNNING', 'Top-out can only be reported during a running round')
         }
-        if (!player.active) return { ok: true, data: {} }
+        if (!sameRound) {
+          throw new DomainError('ROUND_MISMATCH', 'Top-out belongs to a different round')
+        }
+        if (!player.active) {
+          throw new DomainError('PLAYER_NOT_ACTIVE', 'Player has already been eliminated from this round')
+        }
 
         game.eliminatePlayer(player.playerId)
+        const events = topOutEventIds.get(game) ?? new Map<string, Set<string>>()
+        const eventsForPlayer = events.get(player.playerId) ?? new Set<string>()
+        eventsForPlayer.add(payload.eventId)
+        events.set(player.playerId, eventsForPlayer)
+        topOutEventIds.set(game, events)
         io.to(transportRoom(game.room)).emit('player:eliminated', {
           roundId: payload.roundId,
           ...player.toSummary(),
           reason: 'top_out',
         })
-        finishIfRoundEnded(io, game, true)
+        const gameOver = finishRoundIfEnded(game, true)
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: {} }
       })
     })
@@ -294,20 +313,17 @@ export function registerRoomHandlers(
       if (departure.hostChanged && departure.host) {
         io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
       }
-      finishIfRoundEnded(io, game)
+      const gameOver = finishRoundIfEnded(game)
+      if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
     })
   })
 }
 
-function finishIfRoundEnded(
-  io: Server<ClientToServerEvents, ServerToClientEvents>,
-  game: Game,
-  soloTopOut = false,
-): void {
+function finishRoundIfEnded(game: Game, soloTopOut = false): GameOverPayload | null {
   const roundId = game.roundId
-  if (game.phase !== 'running' || roundId === null) return
+  if (game.phase !== 'running' || roundId === null) return null
   const activePlayers = game.players.filter((player) => player.active)
-  if (activePlayers.length > 1) return
+  if (activePlayers.length > 1) return null
 
   const reason = activePlayers.length === 1
     ? 'last_player'
@@ -316,10 +332,9 @@ function finishIfRoundEnded(
       : 'no_active_players'
   const winnerId = reason === 'last_player' ? activePlayers[0].playerId : null
   game.finishRound(reason, winnerId)
-  const payload: GameOverPayload = reason === 'last_player'
+  return reason === 'last_player'
     ? { roundId, reason, winner: activePlayers[0].toSummary() }
     : { roundId, reason, winner: null }
-  io.to(transportRoom(game.room)).emit('game:over', payload)
 }
 
 function toRoomPlayer(player: Player) {
