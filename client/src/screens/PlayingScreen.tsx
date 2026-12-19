@@ -1,0 +1,37 @@
+import { useSelector } from 'react-redux'
+import { Board } from '../components/Board'
+import { NextPiece } from '../components/NextPiece'
+import { Opponents } from '../components/Opponents'
+import type { PieceSource } from '../game/pieceSource'
+import { useGameLoop } from '../game/useGameLoop'
+import { selectNextPieceType, selectOpponents, selectVisibleBoard } from '../store/selectors'
+import type { RootState } from '../store/store'
+
+type PlayingScreenProps = {
+  readonly pieceSource: PieceSource
+}
+
+export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
+  const board = useSelector(selectVisibleBoard)
+  const nextPiece = useSelector(selectNextPieceType)
+  const opponents = useSelector(selectOpponents)
+  const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
+  useGameLoop(pieceSource)
+
+  return (
+    <section className="flex w-full flex-col items-center gap-4">
+      {toppedOut && (
+        <p role="status" className="text-crt-accent">
+          You are out. Waiting for the round to end.
+        </p>
+      )}
+      <div className="flex w-full flex-wrap items-start justify-center gap-4">
+        <Board board={board} />
+        <div className="flex flex-col gap-4">
+          <NextPiece type={nextPiece} />
+          <Opponents opponents={opponents} roundRunning />
+        </div>
+      </div>
+    </section>
+  )
+}

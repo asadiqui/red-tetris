@@ -1,0 +1,203 @@
+import { act, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { BOARD_HEIGHT, BOARD_WIDTH } from '../engine/constants'
+import { createLocalPieceSource } from '../game/pieceSource'
+import type { RoomCommands } from '../game/roomCommands'
+import { alwaysPick } from '../test/pieces'
+import { member, renderWithStore } from '../test/renderWithStore'
+import { ErrorScreen } from './ErrorScreen'
+import { GameInProgressScreen } from './GameInProgressScreen'
+import { GameOverScreen } from './GameOverScreen'
+import { InvalidUrlScreen } from './InvalidUrlScreen'
+import { JoiningScreen } from './JoiningScreen'
+import { LobbyScreen } from './LobbyScreen'
+import { PlayingScreen } from './PlayingScreen'
+
+const route = { room: 'red', playerName: 'Alice' }
+const me = (change = {}) => member('me', 'Alice', change)
+const bob = (change = {}) => member('bob', 'Bob', change)
+const commands = (): RoomCommands => ({ start: vi.fn(), restart: vi.fn() })
+
+describe('InvalidUrlScreen', () => {
+  it('shows the parse message as an alert', () => {
+    render(<InvalidUrlScreen message="The room name is empty." />)
+    expect(screen.getByRole('heading', { name: 'Invalid address' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('The room name is empty.')
+  })
+})
+
+describe('JoiningScreen', () => {
+  it('names the room and player being joined', () => {
+    render(<JoiningScreen route={route} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Joining room red as Alice')
+  })
+})
+
+describe('GameInProgressScreen', () => {
+  it('explains the room is locked until the round ends', () => {
+    render(<GameInProgressScreen route={route} />)
+    expect(screen.getByRole('heading', { name: 'Game in progress' })).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Room red is in the middle of a round')
+  })
+})
+
+describe('ErrorScreen', () => {
+  it('shows the server message', () => {
+    render(<ErrorScreen error={{ code: 'BAD_REQUEST', message: 'playerName is too long' }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('playerName is too long')
+  })
+
+  it('falls back to a generic message without an error', () => {
+    render(<ErrorScreen error={null} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('The server refused to join this room.')
+  })
+})
+
+describe('LobbyScreen', () => {
+  it('lists members, marks you and the host, and lets the host start', async () => {
+    const room = commands()
+    renderWithStore(<LobbyScreen commands={room} />, {
+      session: {
+        phase: 'waiting',
+        room: 'red',
+        playerId: 'me',
+        players: [me({ host: true }), bob()],
+      },
+    })
+    expect(screen.getByRole('heading', { name: 'Room red' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Players' })).toHaveTextContent('Alice (you) (host)Bob')
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(room.start).toHaveBeenCalledOnce()
+    expect(room.restart).not.toHaveBeenCalled()
+  })
+
+  it('shows no Start button to other players', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: {
+        phase: 'waiting',
+        room: 'red',
+        playerId: 'me',
+        players: [bob({ host: true }), me()],
+      },
+    })
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for the host to start')
+  })
+})
+
+describe('PlayingScreen', () => {
+  const source = () => createLocalPieceSource(alwaysPick('T'))
+
+  it('shows the board, the next piece and opponent spectrums', async () => {
+    const { container } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me(), bob()] },
+      play: { roundId: 'local-1' },
+    })
+    await act(async () => {})
+    expect(screen.getByTestId('board').querySelectorAll('[data-cell]')).toHaveLength(
+      BOARD_WIDTH * BOARD_HEIGHT,
+    )
+    expect(screen.getByRole('img', { name: 'Next piece: T' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /^Bob column heights/ })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /^Alice column heights/ })).toBeNull()
+    expect(container.querySelector('table, canvas, svg')).toBeNull()
+  })
+
+  it('starts the game loop and draws the falling piece', async () => {
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
+      play: { roundId: 'local-1' },
+    })
+    await act(async () => {})
+    expect(store.getState().play.piece?.type).toBe('T')
+    expect(screen.getByTestId('board').querySelectorAll('[data-cell="T"]')).toHaveLength(4)
+  })
+
+  it('tells an eliminated player to wait for the round to end', () => {
+    renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'r1', playerId: 'me', players: [me(), bob()] },
+      play: { roundId: 'r1', toppedOut: true },
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('You are out')
+    expect(screen.getByTestId('board')).toBeInTheDocument()
+  })
+
+  it('shows no out notice while still playing', () => {
+    renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'r1', playerId: 'me', players: [me()] },
+      play: { roundId: 'r1' },
+    })
+    expect(screen.queryByText(/You are out/)).toBeNull()
+  })
+})
+
+describe('GameOverScreen', () => {
+  const over = (session: object) => ({
+    session: { phase: 'over' as const, roundId: 'r1', playerId: 'me', ...session },
+    play: { roundId: 'r1', roundOver: true },
+  })
+
+  it.each([
+    [
+      'you win',
+      { playerId: 'me', playerName: 'Alice' },
+      'last_player',
+      'You win!',
+      'Last player standing.',
+    ],
+    [
+      'another player wins',
+      { playerId: 'bob', playerName: 'Bob' },
+      'last_player',
+      'Bob wins',
+      'Last player standing.',
+    ],
+    ['nobody is left', null, 'no_active_players', 'No winner', 'Every player topped out.'],
+    ['a solo top-out', null, 'solo_top_out', 'No winner', 'The solo round ended with a top-out.'],
+  ] as const)('reports %s', (_label, winner, reason, winnerLine, reasonLine) => {
+    renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner, gameOverReason: reason, players: [me(), bob()] }),
+    )
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('Game over')
+    expect(status).toHaveTextContent(winnerLine)
+    expect(status).toHaveTextContent(reasonLine)
+  })
+
+  it('lets the host restart', async () => {
+    const room = commands()
+    renderWithStore(
+      <GameOverScreen commands={room} />,
+      over({ winner: null, gameOverReason: 'solo_top_out', players: [me({ host: true })] }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Restart' }))
+    expect(room.restart).toHaveBeenCalledOnce()
+    expect(room.start).not.toHaveBeenCalled()
+  })
+
+  it('shows no Restart button to other players', () => {
+    renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({
+        winner: null,
+        gameOverReason: 'no_active_players',
+        players: [bob({ host: true }), me()],
+      }),
+    )
+    expect(screen.queryByRole('button', { name: 'Restart' })).toBeNull()
+    expect(screen.getByText('Waiting for the host to restart.')).toBeInTheDocument()
+  })
+
+  it('keeps the final board and spectrums on screen without a reason line when none is set', () => {
+    const { container } = renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner: null, gameOverReason: null, players: [me(), bob()] }),
+    )
+    expect(screen.getByTestId('board')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /^Bob column heights/ })).toBeInTheDocument()
+    expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
+    expect(container.querySelector('table, canvas, svg')).toBeNull()
+  })
+})
