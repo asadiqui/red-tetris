@@ -214,6 +214,28 @@ describe('GameOverScreen', () => {
     expect(status).toHaveTextContent(reasonLine)
   })
 
+  it('says the result is unknown after joining a room whose round was over', () => {
+    const { container } = renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner: null, gameOverReason: null, players: [me(), bob({ host: true })] }),
+    )
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('ended before you joined')
+    expect(status).not.toHaveTextContent('No winner')
+    expect(screen.queryByTestId('board')).toBeNull()
+    expect(container).toHaveTextContent('Waiting for the host to restart.')
+  })
+
+  it('still lets the host restart when the result is unknown', async () => {
+    const room = commands()
+    renderWithStore(
+      <GameOverScreen commands={room} />,
+      over({ winner: null, gameOverReason: null, players: [me({ host: true })] }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Restart' }))
+    expect(room.restart).toHaveBeenCalledOnce()
+  })
+
   it('lets the host restart', async () => {
     const room = commands()
     renderWithStore(
@@ -238,13 +260,23 @@ describe('GameOverScreen', () => {
     expect(screen.getByText('Waiting for the host to restart.')).toBeInTheDocument()
   })
 
-  it('keeps the final board and spectrums on screen without a reason line when none is set', () => {
+  it('keeps the final board and spectrums on screen when the result is known', () => {
+    const { container } = renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner: null, gameOverReason: 'no_active_players', players: [me(), bob()] }),
+    )
+    expect(screen.getByTestId('board')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /^Bob column heights/ })).toBeInTheDocument()
+    expect(container.querySelector('table, canvas, svg')).toBeNull()
+  })
+
+  it('hides the board and spectrums when the result is unknown', () => {
     const { container } = renderWithStore(
       <GameOverScreen commands={commands()} />,
       over({ winner: null, gameOverReason: null, players: [me(), bob()] }),
     )
-    expect(screen.getByTestId('board')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /^Bob column heights/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('board')).toBeNull()
+    expect(screen.queryByRole('img', { name: /^Bob column heights/ })).toBeNull()
     expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
     expect(container.querySelector('table, canvas, svg')).toBeNull()
   })

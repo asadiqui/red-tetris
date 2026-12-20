@@ -296,3 +296,24 @@ describe('roundStarted and errors', () => {
     expect(started.lastError).toBeNull()
   })
 })
+
+describe('joinSucceeded after an earlier room', () => {
+  it('forgets the winner and reason of a round this client saw elsewhere', () => {
+    const finished = sessionReducer(
+      running(),
+      gameOver({
+        roundId: ROUND,
+        reason: 'last_player',
+        winner: { playerId: 'bob', playerName: 'Bob' },
+      }),
+    )
+    expect(finished.winner).not.toBeNull()
+    const rejoined = sessionReducer(
+      deepFreeze(finished),
+      joinSucceeded({ ...joinData, room: 'blue', phase: 'over', roundId: 'round-blue' }),
+    )
+    expect(rejoined.phase).toBe('over')
+    expect(rejoined.winner).toBeNull()
+    expect(rejoined.gameOverReason).toBeNull()
+  })
+})

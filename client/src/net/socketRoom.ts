@@ -31,7 +31,7 @@ type Live = {
   readonly unsubscribe: () => void
 }
 
-const EXPECTED_REPORT_ERRORS: ReadonlySet<ErrorCode> = new Set([
+const EXPECTED_RACE_ERRORS: ReadonlySet<ErrorCode> = new Set([
   'GAME_NOT_RUNNING',
   'ROUND_MISMATCH',
   'PLAYER_NOT_ACTIVE',
@@ -59,7 +59,7 @@ export const createSocketRoom =
     }
 
     const reportUnexpectedFailure = (ack: Ack<unknown>) => {
-      if (!ack.ok && !EXPECTED_REPORT_ERRORS.has(ack.error.code)) {
+      if (!ack.ok && !EXPECTED_RACE_ERRORS.has(ack.error.code)) {
         store.dispatch(errorReported(ack.error))
       }
     }
@@ -156,8 +156,10 @@ export const createSocketRoom =
     const pieceSource: PieceSource = async (request) => {
       if (live === null) throw new ConnectionClosedError()
       const ack = await live.sender.send('piece:request', request)
-      if (!ack.ok) throw new CommandFailedError(ack.error)
-      return ack.data
+      if (ack.ok) return ack.data
+      // Show it: the loop stops asking after a refusal, so the game would look frozen.
+      reportUnexpectedFailure(ack)
+      throw new CommandFailedError(ack.error)
     }
 
     return {

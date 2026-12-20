@@ -94,6 +94,9 @@ export const sessionReducer = (
       playerId: data.player.playerId,
       roundId: data.roundId,
       players: data.players.map(toSessionPlayer),
+      // The join acknowledgement does not say how an earlier round ended.
+      winner: null,
+      gameOverReason: null,
       lastError: null,
     }
   }

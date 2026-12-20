@@ -408,6 +408,28 @@ describe('createSocketRoom: piece supply', () => {
     await expect(reply).rejects.toEqual(new CommandFailedError(error))
   })
 
+  it('shows the server message when a piece request is refused', async () => {
+    const { store, room, socket } = await joined()
+    const reply = room.pieceSource({ roundId: 'r1', fromIndex: 4096, count: 8 })
+    const error = { code: 'BAD_REQUEST', message: 'Round piece limit reached' } as const
+    socket().last('piece:request').answer({ ok: false, error })
+    await expect(reply).rejects.toBeInstanceOf(CommandFailedError)
+    expect(store.getState().session.lastError).toEqual(error)
+  })
+
+  it.each(['GAME_NOT_RUNNING', 'ROUND_MISMATCH', 'PLAYER_NOT_ACTIVE'] as const)(
+    'shows nothing when a piece request loses a race (%s)',
+    async (code) => {
+      const { store, room, socket } = await joined()
+      const reply = room.pieceSource({ roundId: 'r1', fromIndex: 0, count: 8 })
+      socket()
+        .last('piece:request')
+        .answer({ ok: false, error: { code, message: 'late' } })
+      await expect(reply).rejects.toBeInstanceOf(CommandFailedError)
+      expect(store.getState().session.lastError).toBeNull()
+    },
+  )
+
   it('rejects with ConnectionClosedError before join and after dispose', async () => {
     const fresh = setup()
     await expect(

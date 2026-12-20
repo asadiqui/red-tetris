@@ -5,6 +5,7 @@ import { boardFromRows, boardToRows, deepFreeze } from '../test/boardArt'
 import {
   gameOver,
   hardDropped,
+  joinSucceeded,
   movedLeft,
   movedRight,
   penaltyReceived,
@@ -306,5 +307,23 @@ describe('playReducer', () => {
       roundStarted({ roundId: 'round-2', players: [] }),
     ]
     expect(() => actions.reduce(playReducer, state)).not.toThrow()
+  })
+})
+
+describe('joinSucceeded', () => {
+  it("drops an earlier room's board, pieces, queue and flags", () => {
+    const earlier = deepFreeze(playReducer(playReducer(playing(), hardDropped()), penalty(2)))
+    expect(boardToRows(earlier.board)).not.toEqual([])
+    const joined = playReducer(
+      earlier,
+      joinSucceeded({
+        room: 'blue',
+        player: { playerId: 'me', playerName: 'Alice', host: false, active: true },
+        phase: 'over',
+        roundId: 'round-blue',
+        players: [],
+      }),
+    )
+    expect(joined).toEqual(initialPlayState)
   })
 })

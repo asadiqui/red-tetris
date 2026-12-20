@@ -34,8 +34,14 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
     <section className="flex w-full flex-col items-center gap-4">
       <div role="status" className="flex flex-col items-center gap-1">
         <h2 className="text-crt-accent">Game over</h2>
-        <p>{winnerText(winner, playerId)}</p>
-        {reason !== null && <p>{REASON_TEXT[reason]}</p>}
+        {reason === null ? (
+          <p>The last round in this room ended before you joined.</p>
+        ) : (
+          <>
+            <p>{winnerText(winner, playerId)}</p>
+            <p>{REASON_TEXT[reason]}</p>
+          </>
+        )}
       </div>
       <CommandError />
       {isHost ? (
@@ -49,10 +55,12 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
       ) : (
         <p>Waiting for the host to restart.</p>
       )}
-      <div className="flex w-full flex-wrap items-start justify-center gap-4">
-        <Board board={board} />
-        <Opponents opponents={opponents} roundRunning={false} />
-      </div>
+      {reason !== null && (
+        <div className="flex w-full flex-wrap items-start justify-center gap-4">
+          <Board board={board} />
+          <Opponents opponents={opponents} roundRunning={false} />
+        </div>
+      )}
     </section>
   )
 }

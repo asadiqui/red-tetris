@@ -25,6 +25,9 @@ export const createGameController = (
 ): GameController => {
   let stopped = false
   let requesting = false
+  // piece:request is a read by index: a refused request would be refused again,
+  // so after one failure this controller (one per round) stops asking.
+  let requestFailed = false
 
   const play = () => store.getState().play
   const active = () => !stopped && isRoundActive(play())
@@ -35,7 +38,7 @@ export const createGameController = (
 
   const requestPieces = () => {
     const state = play()
-    if (!active() || requesting || state.roundId === null) return
+    if (!active() || requesting || requestFailed || state.roundId === null) return
     if (state.buffer.length >= REFILL_THRESHOLD) return
     requesting = true
     source({
@@ -51,6 +54,7 @@ export const createGameController = (
       },
       (error: unknown) => {
         requesting = false
+        requestFailed = true
         if (!stopped) onError(error)
       },
     )
