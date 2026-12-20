@@ -28,7 +28,7 @@ From the repository root:
 - `npm run typecheck` — checks all packages.
 - `npm run build` — builds shared, server, then client. Server output is `server/dist/`; the server serves the client build from `client/dist/`.
 - `npm test` — runs package tests.
-- `npm run coverage` — runs package coverage commands.
+- `npm run coverage` — runs client and server coverage, then prints and enforces the combined project totals (70% statements/functions/lines, 50% branches).
 - `npm run lint` — currently runs the client ESLint configuration; server/shared lint scripts have not been added.
 - `npm run format --workspace=client` — rewrites client files with Prettier (config in `client/.prettierrc.json`).
 - `npm run format:check --workspace=client` — reports client files that are not formatted, without changing them.
@@ -65,4 +65,4 @@ TypeScript types help both sides share the protocol shape, but they do not repla
 2. Review docs/work-split.md and the frozen docs/protocol.md.
 3. Follow docs/teammate-a-implementation-plan.md for Teammate A's work.
 
-Step 0's package, build, test, and coverage commands were verified under Node.js 26.14.0 and npm 11.21.3. See docs/teammate-a-implementation-plan.md for the step acceptance checklist and execution record.
+Step 0's package, build, test, and coverage commands were verified under Node.js 26.14.0 and npm 11.21.3. Step 8's integration fixture and combined coverage gate are recorded in docs/teammate-a-implementation-plan.md.

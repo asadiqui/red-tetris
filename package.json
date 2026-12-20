@@ -10,7 +10,7 @@
     "dev:server": "npm run dev --workspace=@red-tetris/server",
     "dev:client": "npm run dev --workspace=client",
     "test": "npm run test --workspaces --if-present",
-    "coverage": "npm run coverage --workspaces --if-present",
+    "coverage": "npm run coverage --workspace=client && npm run coverage --workspace=@red-tetris/server && node scripts/combined-coverage.mjs",
     "lint": "npm run lint --workspaces --if-present",
     "clean": "npm run clean --workspaces --if-present"
   }
