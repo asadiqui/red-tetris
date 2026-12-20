@@ -1,5 +1,6 @@
 import type { Route } from '../routing/validateRoute'
 import type { GameStore } from './controller'
+import type { PieceSource } from './pieceSource'
 
 export type RoomCommands = {
   readonly start: () => void
@@ -8,6 +9,7 @@ export type RoomCommands = {
 
 export type RoomConnection = {
   readonly commands: RoomCommands
+  readonly pieceSource: PieceSource
   readonly join: () => void
   readonly dispose: () => void
 }

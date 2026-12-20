@@ -6,6 +6,7 @@ import { createLocalPieceSource } from '../game/pieceSource'
 import type { RoomCommands } from '../game/roomCommands'
 import { alwaysPick } from '../test/pieces'
 import { member, renderWithStore } from '../test/renderWithStore'
+import { DisconnectedScreen } from './DisconnectedScreen'
 import { ErrorScreen } from './ErrorScreen'
 import { GameInProgressScreen } from './GameInProgressScreen'
 import { GameOverScreen } from './GameOverScreen'
@@ -83,6 +84,53 @@ describe('LobbyScreen', () => {
     })
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for the host to start')
+  })
+})
+
+describe('DisconnectedScreen', () => {
+  it('says the connection is gone and that a reload joins again', () => {
+    render(<DisconnectedScreen />)
+    expect(screen.getByRole('heading', { name: 'Connection lost' })).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Reload this page to join again')
+  })
+})
+
+describe('command errors', () => {
+  const refused = { code: 'HOST_ONLY', message: 'Only the host can start' } as const
+  const session = {
+    room: 'red',
+    playerId: 'me',
+    players: [me({ host: true }), bob()],
+    lastError: refused,
+  }
+
+  it('shows the last refused command on the lobby', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { ...session, phase: 'waiting' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the host can start')
+  })
+
+  it('shows the last refused command on the game-over screen', () => {
+    renderWithStore(<GameOverScreen commands={commands()} />, {
+      session: { ...session, phase: 'over' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the host can start')
+  })
+
+  it('shows the last refused command while playing', () => {
+    renderWithStore(<PlayingScreen pieceSource={createLocalPieceSource(alwaysPick('T'))} />, {
+      session: { ...session, phase: 'running', roundId: 'r1' },
+      play: { roundId: 'r1' },
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Only the host can start')
+  })
+
+  it('shows no alert when nothing was refused', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { ...session, phase: 'waiting', lastError: null },
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 
@@ -166,6 +214,28 @@ describe('GameOverScreen', () => {
     expect(status).toHaveTextContent(reasonLine)
   })
 
+  it('says the result is unknown after joining a room whose round was over', () => {
+    const { container } = renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner: null, gameOverReason: null, players: [me(), bob({ host: true })] }),
+    )
+    const status = screen.getByRole('status')
+    expect(status).toHaveTextContent('ended before you joined')
+    expect(status).not.toHaveTextContent('No winner')
+    expect(screen.queryByTestId('board')).toBeNull()
+    expect(container).toHaveTextContent('Waiting for the host to restart.')
+  })
+
+  it('still lets the host restart when the result is unknown', async () => {
+    const room = commands()
+    renderWithStore(
+      <GameOverScreen commands={room} />,
+      over({ winner: null, gameOverReason: null, players: [me({ host: true })] }),
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Restart' }))
+    expect(room.restart).toHaveBeenCalledOnce()
+  })
+
   it('lets the host restart', async () => {
     const room = commands()
     renderWithStore(
@@ -190,13 +260,23 @@ describe('GameOverScreen', () => {
     expect(screen.getByText('Waiting for the host to restart.')).toBeInTheDocument()
   })
 
-  it('keeps the final board and spectrums on screen without a reason line when none is set', () => {
+  it('keeps the final board and spectrums on screen when the result is known', () => {
+    const { container } = renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner: null, gameOverReason: 'no_active_players', players: [me(), bob()] }),
+    )
+    expect(screen.getByTestId('board')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /^Bob column heights/ })).toBeInTheDocument()
+    expect(container.querySelector('table, canvas, svg')).toBeNull()
+  })
+
+  it('hides the board and spectrums when the result is unknown', () => {
     const { container } = renderWithStore(
       <GameOverScreen commands={commands()} />,
       over({ winner: null, gameOverReason: null, players: [me(), bob()] }),
     )
-    expect(screen.getByTestId('board')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: /^Bob column heights/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('board')).toBeNull()
+    expect(screen.queryByRole('img', { name: /^Bob column heights/ })).toBeNull()
     expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
     expect(container.querySelector('table, canvas, svg')).toBeNull()
   })

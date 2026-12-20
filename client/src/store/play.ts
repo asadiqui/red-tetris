@@ -14,6 +14,7 @@ import type { ActivePiece, BoardGrid } from '../engine/types'
 import {
   gameOver,
   hardDropped,
+  joinSucceeded,
   movedLeft,
   movedRight,
   penaltyReceived,
@@ -109,6 +110,8 @@ export const playReducer = (
   state: PlayState = initialPlayState,
   action: UnknownAction,
 ): PlayState => {
+  // A new room: nothing from an earlier room's board carries over.
+  if (joinSucceeded.match(action)) return { ...initialPlayState, board: createBoard() }
   if (roundStarted.match(action)) {
     return { ...initialPlayState, roundId: action.payload.roundId, board: createBoard() }
   }

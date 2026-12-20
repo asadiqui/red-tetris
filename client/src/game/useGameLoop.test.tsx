@@ -370,20 +370,47 @@ describe('useGameLoop: piece requests', () => {
     expect(play().piece).toEqual({ type: 'O', rotation: 0, x: 3, y: 0 })
   })
 
-  it('reports a failed request and tries again on the next tick', async () => {
-    const working = createLocalPieceSource(alwaysPick('O'))
-    let calls = 0
-    const failure = new Error('network down')
-    const source: PieceSource = (request) => {
-      calls += 1
-      return calls === 1 ? Promise.reject(failure) : working(request)
-    }
+  it('reports a failed request once and does not ask again this round', async () => {
+    const failure = new Error('BAD_REQUEST: round limit')
+    const source = vi.fn<PieceSource>(() => Promise.reject(failure))
     const { store, onError, play } = setup({ source })
     await startRound(store)
-    expect(onError).toHaveBeenCalledWith(failure)
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+    await ticks(5)
+    expect(source).toHaveBeenCalledOnce()
+    expect(onError).toHaveBeenCalledOnce()
     expect(play().piece).toBeNull()
-    await ticks(1)
-    expect(calls).toBe(2)
+  })
+
+  it('stops asking after a failed refill, but plays the pieces it already has', async () => {
+    const working = createLocalPieceSource(alwaysPick('O'))
+    const failure = new Error('BAD_REQUEST: round limit')
+    const source = vi.fn<PieceSource>((request) =>
+      request.fromIndex === 0 ? working(request) : Promise.reject(failure),
+    )
+    const { store, onError, play } = setup({ source })
+    await startRound(store)
+    while (play().buffer.length >= REFILL_THRESHOLD) press(' ')
+    await flush()
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure)
+    const buffered = play().buffer.length
+    press(' ')
+    await ticks(3)
+    expect(source).toHaveBeenCalledTimes(2)
+    expect(play().buffer.length).toBe(buffered - 1)
+  })
+
+  it('asks again in the next round after a failure', async () => {
+    const working = createLocalPieceSource(alwaysPick('O'))
+    const source = vi.fn<PieceSource>((request) =>
+      request.roundId === 'r1' ? Promise.reject(new Error('refused')) : working(request),
+    )
+    const { store, play } = setup({ source })
+    await startRound(store, 'r1')
+    act(() => {
+      store.dispatch(gameOver({ roundId: 'r1', reason: 'solo_top_out', winner: null }))
+    })
+    await startRound(store, 'r2')
     expect(play().piece).not.toBeNull()
   })
 

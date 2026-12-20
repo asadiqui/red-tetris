@@ -1,4 +1,5 @@
 import { useSelector } from 'react-redux'
+import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
 import { NextPiece } from '../components/NextPiece'
 import { Opponents } from '../components/Opponents'
@@ -20,6 +21,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
 
   return (
     <section className="flex w-full flex-col items-center gap-4">
+      <CommandError />
       {toppedOut && (
         <p role="status" className="text-crt-accent">
           You are out. Waiting for the round to end.

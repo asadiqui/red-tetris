@@ -9,6 +9,7 @@ import type {
 import type { UnknownAction } from '@reduxjs/toolkit'
 import {
   connectionChanged,
+  connectionLost,
   errorReported,
   gameOver,
   hostChanged,
@@ -24,7 +25,7 @@ import {
   type ConnectionStatus,
 } from './actions'
 
-export type SessionPhase = 'idle' | 'joining' | RoomPhase | 'locked' | 'error'
+export type SessionPhase = 'idle' | 'joining' | RoomPhase | 'locked' | 'error' | 'disconnected'
 
 export type SessionPlayer = Player & { readonly spectrum: Spectrum }
 
@@ -78,6 +79,9 @@ export const sessionReducer = (
   action: UnknownAction,
 ): SessionState => {
   if (connectionChanged.match(action)) return { ...state, connection: action.payload }
+  if (connectionLost.match(action)) {
+    return { ...state, connection: 'disconnected', phase: 'disconnected' }
+  }
   if (joinRequested.match(action)) {
     return { ...state, phase: 'joining', room: action.payload.room, lastError: null }
   }
@@ -90,6 +94,9 @@ export const sessionReducer = (
       playerId: data.player.playerId,
       roundId: data.roundId,
       players: data.players.map(toSessionPlayer),
+      // The join acknowledgement does not say how an earlier round ended.
+      winner: null,
+      gameOverReason: null,
       lastError: null,
     }
   }
@@ -126,6 +133,7 @@ export const sessionReducer = (
       roundId: action.payload.roundId,
       winner: null,
       gameOverReason: null,
+      lastError: null,
       players: state.players.map((member) => ({
         ...member,
         active: inRound.has(member.playerId),

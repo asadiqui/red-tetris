@@ -4,19 +4,18 @@ import { Provider } from 'react-redux'
 import { BrowserRouter } from 'react-router'
 import './index.css'
 import App from './App.tsx'
-import { createOfflineRoom } from './game/offlineRoom'
-import { createLocalPieceSource } from './game/pieceSource'
+import { openGameSocket } from './net/openSocket'
+import { createSocketRoom } from './net/socketRoom'
 import { makeStore } from './store/store'
 
 const store = makeStore()
-// temp offline solo
-const pieceSource = createLocalPieceSource()
+const connectRoom = createSocketRoom(openGameSocket)
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Provider store={store}>
       <BrowserRouter>
-        <App connectRoom={createOfflineRoom} pieceSource={pieceSource} />
+        <App connectRoom={connectRoom} />
       </BrowserRouter>
     </Provider>
   </StrictMode>,
