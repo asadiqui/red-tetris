@@ -41,12 +41,21 @@ export class Game {
     return this.#roundId
   }
 
+  get roundPlayerCount(): number {
+    return this.#roundPlayerCount
+  }
+
   get winner(): PlayerSummary | null {
     return this.#winner ? { ...this.#winner } : null
   }
 
   get pieceSequence(): Piece[] {
     return [...this.#pieces]
+  }
+
+  /** Number of cached pieces without copying the sequence. */
+  get pieceCount(): number {
+    return this.#pieces.length
   }
 
   addPlayer(player: Player): void {

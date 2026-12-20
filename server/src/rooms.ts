@@ -2,17 +2,36 @@ import type {
   Ack,
   AckFailure,
   ClientToServerEvents,
+  GameOverPayload,
+  LineClearCount,
+  PieceRequestData,
+  PieceType,
+  Spectrum,
   RoomJoinData,
   ServerToClientEvents,
 } from '@red-tetris/shared'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
+import { validateOpaqueId } from './domain/validation.js'
 
 type ServerSocket = Socket<ClientToServerEvents, ServerToClientEvents>
 type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 
+export type PieceTypePicker = () => PieceType
+
 const transportRoom = (room: string) => `red-tetris:${room}`
+const PIECE_TYPES: readonly PieceType[] = ['I', 'J', 'L', 'O', 'S', 'T', 'Z']
+const MAX_PIECE_LOOKAHEAD = 64
+const MAX_PIECES_PER_ROUND = 4096
+export const MAX_CACHED_COMMANDS_PER_SOCKET = 16_384
+export const MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND = 4096
+const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
+
+function randomPieceType(): PieceType {
+  return PIECE_TYPES[randomInt(PIECE_TYPES.length)]
+}
 
 function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`
@@ -44,9 +63,13 @@ function validateRequestId(payload: unknown): asserts payload is { requestId: st
 export function registerRoomHandlers(
   io: Server<ClientToServerEvents, ServerToClientEvents>,
   createPlayerId: () => string,
+  createRoundId: () => string = randomUUID,
+  pickPieceType: PieceTypePicker = randomPieceType,
 ): void {
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
+  const spectrumSequences = new WeakMap<Game, Map<string, number>>()
+  const lineClearPenaltyCounts = new WeakMap<Game, Map<string, Map<string, number>>>()
 
   io.on('connection', (socket: ServerSocket) => {
     const requests = new Map<string, RequestCacheEntry>()
@@ -69,7 +92,7 @@ export function registerRoomHandlers(
 
       let fingerprint: string
       try {
-        fingerprint = `${command}:${canonicalJson(payload)}`
+        fingerprint = `${command}:${createHash('sha256').update(canonicalJson(payload)).digest('hex')}`
       } catch {
         ack(failure(new DomainError('BAD_REQUEST', 'Command payload is invalid')))
         return
@@ -81,6 +104,10 @@ export function registerRoomHandlers(
           return
         }
         void previous.result.then((result) => ack(result as Ack<TData>))
+        return
+      }
+      if (requests.size >= MAX_CACHED_COMMANDS_PER_SOCKET) {
+        ack({ ok: false, error: { code: 'BAD_REQUEST', message: 'Per-connection command limit reached' } })
         return
       }
 
@@ -137,6 +164,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const departure = game.removePlayer(player.playerId)
         memberships.delete(socket.id)
+        const gameOver = finishRoundIfEnded(game)
         await socket.leave(transportRoom(game.room))
         if (game.players.length === 0) games.delete(game.room)
         io.to(transportRoom(game.room)).emit('room:playerLeft', {
@@ -147,7 +175,228 @@ export function registerRoomHandlers(
         if (departure.hostChanged && departure.host) {
           io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
         }
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: { room: game.room } }
+      })
+    })
+
+    socket.on('game:start', (payload, ack) => {
+      runCommand('game:start', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        const roundId = createRoundId()
+        game.startRound(player.playerId, roundId)
+        spectrumSequences.set(game, new Map())
+        lineClearPenaltyCounts.set(game, new Map())
+        topOutEventIds.set(game, new Map())
+        const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
+        io.to(transportRoom(game.room)).emit('game:started', data)
+        return { ok: true, data }
+      })
+    })
+
+    socket.on('game:restart', (payload, ack) => {
+      runCommand('game:restart', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        const roundId = createRoundId()
+        game.restartRound(player.playerId, roundId)
+        spectrumSequences.set(game, new Map())
+        lineClearPenaltyCounts.set(game, new Map())
+        topOutEventIds.set(game, new Map())
+        const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
+        io.to(transportRoom(game.room)).emit('game:restarted', data)
+        return { ok: true, data }
+      })
+    })
+
+    socket.on('piece:request', (payload, ack) => {
+      if (typeof ack !== 'function') return
+      try {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+          throw new DomainError('BAD_REQUEST', 'Piece request must be an object')
+        }
+        const request = payload as unknown as Record<string, unknown>
+        const roundId = validateOpaqueId(request.roundId, 'roundId')
+        const fromIndex = request.fromIndex
+        const count = request.count
+        if (!Number.isSafeInteger(fromIndex) || (fromIndex as number) < 0) {
+          throw new DomainError('BAD_REQUEST', 'fromIndex must be a non-negative safe integer')
+        }
+        if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > 16) {
+          throw new DomainError('BAD_REQUEST', 'count must be an integer from 1 through 16')
+        }
+
+        const { game } = membership
+        if (game.phase !== 'running' || game.roundId === null) {
+          throw new DomainError('GAME_NOT_RUNNING', 'Pieces can only be requested during a running round')
+        }
+        if (game.roundId !== roundId) {
+          throw new DomainError('ROUND_MISMATCH', 'Piece request belongs to a different round')
+        }
+        if (!membership.player.active) {
+          throw new DomainError('PLAYER_NOT_ACTIVE', 'Player has already been eliminated from this round')
+        }
+
+        const startIndex = fromIndex as number
+        const endIndex = startIndex + (count as number)
+        if (!Number.isSafeInteger(endIndex) || endIndex > MAX_PIECES_PER_ROUND) {
+          throw new DomainError('BAD_REQUEST', `Requested piece range exceeds the ${MAX_PIECES_PER_ROUND}-piece round limit`)
+        }
+        let sequenceLength = game.pieceCount
+        if (startIndex - sequenceLength > MAX_PIECE_LOOKAHEAD) {
+          throw new DomainError('BAD_REQUEST', 'Requested index is too far past the cached sequence')
+        }
+
+        while (sequenceLength < endIndex) {
+          game.appendPiece({
+            roundId,
+            index: sequenceLength,
+            type: pickPieceType(),
+            origin: { x: 3, y: 0 },
+            rotation: 0,
+          })
+          sequenceLength += 1
+        }
+
+        const pieces = Array.from({ length: count as number }, (_, offset) => {
+          const piece = game.pieceAt(startIndex + offset)
+          if (!piece) throw new DomainError('BAD_REQUEST', 'Requested piece is unavailable')
+          return piece.toDescriptor()
+        })
+        const response: Ack<PieceRequestData> = { ok: true, data: { pieces } }
+        ack(response)
+      } catch (error) {
+        ack(failure(error))
+      }
+    })
+
+    socket.on('spectrum:update', (payload, ack) => {
+      runCommand('spectrum:update', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        validateOpaqueId(payload.roundId, 'roundId')
+        if (!Number.isSafeInteger(payload.sequence) || payload.sequence < 1) {
+          throw new DomainError('BAD_REQUEST', 'sequence must be a positive safe integer')
+        }
+        if (!Array.isArray(payload.heights) || payload.heights.length !== 10
+          || Array.from(payload.heights).some((height) => !Number.isInteger(height) || height < 0 || height > 20)) {
+          throw new DomainError('INVALID_SPECTRUM', 'Spectrum must contain ten integer heights from 0 through 20')
+        }
+        if (game.phase !== 'running' || game.roundId === null) {
+          throw new DomainError('GAME_NOT_RUNNING', 'Spectrum can only be updated during a running round')
+        }
+        if (game.roundId !== payload.roundId) {
+          throw new DomainError('ROUND_MISMATCH', 'Spectrum belongs to a different round')
+        }
+        if (!player.active) throw new DomainError('PLAYER_NOT_ACTIVE', 'Eliminated players cannot publish a spectrum')
+
+        const sequences = spectrumSequences.get(game) ?? new Map<string, number>()
+        const previousSequence = sequences.get(player.playerId) ?? 0
+        if (payload.sequence <= previousSequence) {
+          return { ok: true, data: { ignored: true as const } }
+        }
+        sequences.set(player.playerId, payload.sequence)
+        spectrumSequences.set(game, sequences)
+        socket.to(transportRoom(game.room)).emit('spectrum:updated', {
+          roundId: payload.roundId,
+          ...player.toSummary(),
+          sequence: payload.sequence,
+          heights: [...payload.heights] as unknown as Spectrum,
+        })
+        return { ok: true, data: {} }
+      })
+    })
+
+    socket.on('game:linesCleared', (payload, ack) => {
+      runCommand('game:linesCleared', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        validateOpaqueId(payload.roundId, 'roundId')
+        validateOpaqueId(payload.eventId, 'eventId')
+        if (!Number.isInteger(payload.count) || payload.count < 1 || payload.count > 4) {
+          throw new DomainError('INVALID_LINE_COUNT', 'Cleared line count must be an integer from 1 through 4')
+        }
+        const eventResults = lineClearPenaltyCounts.get(game) ?? new Map<string, Map<string, number>>()
+        const playerEvents = eventResults.get(player.playerId) ?? new Map<string, number>()
+        if (game.phase !== 'running' || game.roundId === null) {
+          const previousPenaltyCount = game.roundId === payload.roundId ? playerEvents.get(payload.eventId) : undefined
+          if (previousPenaltyCount !== undefined) {
+            return { ok: true, data: { penaltyCount: previousPenaltyCount } }
+          }
+          throw new DomainError('GAME_NOT_RUNNING', 'Lines can only be reported during a running round')
+        }
+        if (game.roundId !== payload.roundId) {
+          throw new DomainError('ROUND_MISMATCH', 'Line clear belongs to a different round')
+        }
+        const previousPenaltyCount = playerEvents.get(payload.eventId)
+        if (previousPenaltyCount !== undefined) {
+          return { ok: true, data: { penaltyCount: previousPenaltyCount } }
+        }
+        if (!player.active) throw new DomainError('PLAYER_NOT_ACTIVE', 'Eliminated players cannot report line clears')
+        if (playerEvents.size >= MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND) {
+          throw new DomainError('BAD_REQUEST', 'Per-player line-clear event limit reached for this round')
+        }
+
+        const penaltyCount = Math.max(0, (payload.count as LineClearCount) - 1)
+        playerEvents.set(payload.eventId, penaltyCount)
+        eventResults.set(player.playerId, playerEvents)
+        lineClearPenaltyCounts.set(game, eventResults)
+        if (penaltyCount > 0) {
+          for (const [socketId, recipient] of memberships) {
+            if (recipient.game !== game || !recipient.player.active || recipient.player === player) continue
+            io.to(socketId).emit('penalty:received', {
+              roundId: payload.roundId,
+              fromPlayerId: player.playerId,
+              count: penaltyCount,
+              indestructible: true,
+            })
+          }
+        }
+        return { ok: true, data: { penaltyCount } }
+      })
+    })
+
+    socket.on('player:topOut', (payload, ack) => {
+      runCommand('player:topOut', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const { game, player } = membership
+        validateOpaqueId(payload.roundId, 'roundId')
+        validateOpaqueId(payload.eventId, 'eventId')
+        const sameRound = game.roundId === payload.roundId
+        const playerEventIds = sameRound ? topOutEventIds.get(game)?.get(player.playerId) : undefined
+        if (playerEventIds?.has(payload.eventId)) return { ok: true, data: {} }
+        if (game.phase !== 'running') {
+          throw new DomainError('GAME_NOT_RUNNING', 'Top-out can only be reported during a running round')
+        }
+        if (!sameRound) {
+          throw new DomainError('ROUND_MISMATCH', 'Top-out belongs to a different round')
+        }
+        if (!player.active) {
+          throw new DomainError('PLAYER_NOT_ACTIVE', 'Player has already been eliminated from this round')
+        }
+
+        game.eliminatePlayer(player.playerId)
+        const events = topOutEventIds.get(game) ?? new Map<string, Set<string>>()
+        const eventsForPlayer = events.get(player.playerId) ?? new Set<string>()
+        eventsForPlayer.add(payload.eventId)
+        events.set(player.playerId, eventsForPlayer)
+        topOutEventIds.set(game, events)
+        io.to(transportRoom(game.room)).emit('player:eliminated', {
+          roundId: payload.roundId,
+          ...player.toSummary(),
+          reason: 'top_out',
+        })
+        const gameOver = finishRoundIfEnded(game, true)
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
+        return { ok: true, data: {} }
       })
     })
 
@@ -166,8 +415,28 @@ export function registerRoomHandlers(
       if (departure.hostChanged && departure.host) {
         io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
       }
+      const gameOver = finishRoundIfEnded(game)
+      if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
     })
   })
+}
+
+function finishRoundIfEnded(game: Game, soloTopOut = false): GameOverPayload | null {
+  const roundId = game.roundId
+  if (game.phase !== 'running' || roundId === null) return null
+  const activePlayers = game.players.filter((player) => player.active)
+  if (activePlayers.length > 1) return null
+
+  const reason = activePlayers.length === 1
+    ? 'last_player'
+    : soloTopOut && game.roundPlayerCount === 1
+      ? 'solo_top_out'
+      : 'no_active_players'
+  const winnerId = reason === 'last_player' ? activePlayers[0].playerId : null
+  game.finishRound(reason, winnerId)
+  return reason === 'last_player'
+    ? { roundId, reason, winner: activePlayers[0].toSummary() }
+    : { roundId, reason, winner: null }
 }
 
 function toRoomPlayer(player: Player) {

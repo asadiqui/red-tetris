@@ -1,7 +1,23 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client'
-import type { Ack, ClientToServerEvents, RoomJoinData, RoomLeaveData, ServerToClientEvents } from '@red-tetris/shared'
+import type {
+  Ack,
+  ClientToServerEvents,
+  GameOverPayload,
+  GameRoundData,
+  LinesClearedData,
+  PieceRequestData,
+  PieceRequestPayload,
+  PlayerEliminatedPayload,
+  RoomJoinData,
+  RoomLeaveData,
+  Spectrum,
+  SpectrumUpdateData,
+  ServerToClientEvents,
+  TopOutData,
+} from '@red-tetris/shared'
 import { createGameServer } from './index.js'
+import { MAX_CACHED_COMMANDS_PER_SOCKET, MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND } from './rooms.js'
 
 type TestClient = ClientSocket<ServerToClientEvents, ClientToServerEvents>
 
@@ -32,6 +48,38 @@ function leave(socket: TestClient, requestId: string) {
   return new Promise<Ack<RoomLeaveData>>((resolve) => socket.emit('room:leave', { requestId }, resolve))
 }
 
+function start(socket: TestClient, requestId: string) {
+  return new Promise<Ack<GameRoundData>>((resolve) => socket.emit('game:start', { requestId }, resolve))
+}
+
+function restart(socket: TestClient, requestId: string) {
+  return new Promise<Ack<GameRoundData>>((resolve) => socket.emit('game:restart', { requestId }, resolve))
+}
+
+function topOut(socket: TestClient, requestId: string, roundId: string, eventId: string) {
+  return new Promise<Ack<TopOutData>>((resolve) => socket.emit('player:topOut', { requestId, roundId, eventId }, resolve))
+}
+
+function requestPieces(socket: TestClient, payload: unknown) {
+  return new Promise<Ack<PieceRequestData>>((resolve) => socket.emit('piece:request', payload as PieceRequestPayload, resolve))
+}
+
+function updateSpectrum(socket: TestClient, requestId: string, roundId: string, sequence: number, heights: unknown) {
+  return new Promise<Ack<SpectrumUpdateData>>((resolve) => socket.emit('spectrum:update', {
+    requestId, roundId, sequence, heights: heights as Spectrum,
+  }, resolve))
+}
+
+function reportLines(socket: TestClient, requestId: string, roundId: string, eventId: string, count: number) {
+  return new Promise<Ack<LinesClearedData>>((resolve) => socket.emit('game:linesCleared', {
+    requestId, roundId, eventId, count,
+  }, resolve))
+}
+
+function expectNoEvent(socket: TestClient, event: string, timeout = 40) {
+  return listen(socket, event, timeout).then(() => false, () => true)
+}
+
 describe('Socket.IO room membership', () => {
   let clients: TestClient[] = []
   let currentServer: ReturnType<typeof createGameServer> | undefined
@@ -48,7 +96,14 @@ describe('Socket.IO room membership', () => {
 
   async function setup() {
     let id = 0
-    currentServer = createGameServer(() => `server-player-${++id}`)
+    let round = 0
+    const pieceTypes = ['O', 'I', 'J', 'L', 'S', 'T', 'Z'] as const
+    let piece = 0
+    currentServer = createGameServer(
+      () => `server-player-${++id}`,
+      () => `round-${++round}`,
+      () => pieceTypes[piece++ % pieceTypes.length],
+    )
     await new Promise<void>((resolve) => currentServer!.httpServer.listen(0, '127.0.0.1', resolve))
     const address = currentServer.httpServer.address()
     if (!address || typeof address === 'string') throw new Error('Expected TCP listener')
@@ -150,5 +205,551 @@ describe('Socket.IO room membership', () => {
     expect(await join(socket, 'join', 'red', 'Alice')).toMatchObject({ ok: true })
     expect(await join(socket, 'join-2', 'blue', 'Alice')).toMatchObject({ ok: false, error: { code: 'ALREADY_JOINED' } })
     expect(await join(socket, 'join', 'blue', 'Alice')).toMatchObject({ ok: false, error: { code: 'REQUEST_ID_REUSED' } })
+  })
+
+  it('enforces host-only start and the waiting/running/over transition errors', async () => {
+    await setup()
+    const absent = await client()
+    expect(await start(absent, 'start-absent')).toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+    expect(await restart(absent, 'restart-absent')).toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+    expect(await topOut(absent, 'topout-absent', 'round-1', 'event-absent')).toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+
+    const host = await client()
+    const guest = await client()
+    await join(host, 'start-host-join', 'lifecycle', 'Host')
+    await join(guest, 'start-guest-join', 'lifecycle', 'Guest')
+    expect(await topOut(host, 'topout-waiting', 'round-1', 'waiting-event'))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+    expect(await start(guest, 'start-nonhost')).toMatchObject({ ok: false, error: { code: 'HOST_ONLY' } })
+    expect(await restart(host, 'restart-waiting')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
+
+    const hostStarted = listen<GameRoundData>(host, 'game:started')
+    const guestStarted = listen<GameRoundData>(guest, 'game:started')
+    const started = await start(host, 'start-once')
+    expect(started).toEqual({ ok: true, data: { roundId: 'round-3', players: [
+      { playerId: 'server-player-1', playerName: 'Host' },
+      { playerId: 'server-player-2', playerName: 'Guest' },
+    ] } })
+    expect(await hostStarted).toEqual(started.data)
+    expect(await guestStarted).toEqual(started.data)
+
+    const lateJoiner = await client()
+    expect(await join(lateJoiner, 'start-late-join', 'lifecycle', 'Late'))
+      .toMatchObject({ ok: false, error: { code: 'ROOM_LOCKED' } })
+
+    const repeatedNotification = listen<GameRoundData>(guest, 'game:started', 60).then(() => false).catch(() => true)
+    expect(await start(host, 'start-once')).toEqual(started)
+    expect(await repeatedNotification).toBe(true)
+    expect(await start(host, 'start-running')).toMatchObject({ ok: false, error: { code: 'GAME_ALREADY_RUNNING' } })
+    expect(await start(guest, 'start-nonhost-running')).toMatchObject({ ok: false, error: { code: 'GAME_ALREADY_RUNNING' } })
+  })
+
+  it('restarts only from over, reactivates current members, and emits one fresh-round event', async () => {
+    await setup()
+    const host = await client()
+    const guest = await client()
+    await join(host, 'restart-host-join', 'restart-room', 'Host')
+    await join(guest, 'restart-guest-join', 'restart-room', 'Guest')
+    expect(await restart(guest, 'restart-nonhost-waiting')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
+    const started = await start(host, 'restart-start')
+    if (!started.ok) throw new Error('Expected the first round to start')
+
+    const eliminated = listen<PlayerEliminatedPayload>(host, 'player:eliminated')
+    const over = listen<GameOverPayload>(host, 'game:over')
+    expect(await topOut(guest, 'restart-guest-out', started.data.roundId, 'guest-out-1')).toEqual({ ok: true, data: {} })
+    expect(await eliminated).toMatchObject({ playerId: 'server-player-2', reason: 'top_out' })
+    expect(await over).toEqual({ roundId: started.data.roundId, reason: 'last_player', winner: { playerId: 'server-player-1', playerName: 'Host' } })
+    expect(await topOut(guest, 'restart-guest-out-retry', started.data.roundId, 'guest-out-1'))
+      .toEqual({ ok: true, data: {} })
+    expect(await topOut(guest, 'restart-guest-out-new', started.data.roundId, 'guest-out-2'))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+
+    const lateJoiner = await client()
+    const joined = await join(lateJoiner, 'restart-late-join', 'restart-room', 'Late')
+    expect(joined).toMatchObject({ ok: true, data: { phase: 'over' } })
+    expect(await restart(guest, 'restart-nonhost-over')).toMatchObject({ ok: false, error: { code: 'HOST_ONLY' } })
+    expect(await start(host, 'start-after-over')).toMatchObject({ ok: false, error: { code: 'GAME_ALREADY_RUNNING' } })
+
+    const restartedHost = listen<GameRoundData>(host, 'game:restarted')
+    const restartedGuest = listen<GameRoundData>(guest, 'game:restarted')
+    const restartedLate = listen<GameRoundData>(lateJoiner, 'game:restarted')
+    const nextRound = await restart(host, 'restart-host')
+    expect(nextRound).toEqual({ ok: true, data: {
+      roundId: 'round-5',
+      players: [
+        { playerId: 'server-player-1', playerName: 'Host' },
+        { playerId: 'server-player-2', playerName: 'Guest' },
+        { playerId: 'server-player-3', playerName: 'Late' },
+      ],
+    } })
+    expect(await restartedHost).toEqual(nextRound.data)
+    expect(await restartedGuest).toEqual(nextRound.data)
+    expect(await restartedLate).toEqual(nextRound.data)
+    const repeatedRestart = listen<GameRoundData>(host, 'game:restarted', 60).then(() => false).catch(() => true)
+    expect(await restart(host, 'restart-host')).toEqual(nextRound)
+    expect(await repeatedRestart).toBe(true)
+    expect(await restart(host, 'restart-running')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
+    expect(await topOut(guest, 'restart-stale-topout', started.data.roundId, 'stale-event')).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+  })
+
+  it('serves one cached sequence across players, timings, overlapping batches, and sequence extension', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    await join(alice, 'pieces-alice-join', 'piece-room', 'Alice')
+    await join(bob, 'pieces-bob-join', 'piece-room', 'Bob')
+    const { data: round } = await start(alice, 'pieces-start')
+
+    const aliceFirst = await requestPieces(alice, { roundId: round.roundId, fromIndex: 0, count: 2 })
+    expect(aliceFirst).toEqual({ ok: true, data: { pieces: [
+      { roundId: round.roundId, index: 0, type: 'O', origin: { x: 3, y: 0 }, rotation: 0 },
+      { roundId: round.roundId, index: 1, type: 'I', origin: { x: 3, y: 0 }, rotation: 0 },
+    ] } })
+
+    const bobOverlap = await requestPieces(bob, { roundId: round.roundId, fromIndex: 1, count: 2 })
+    expect(bobOverlap).toEqual({ ok: true, data: { pieces: [
+      aliceFirst.ok && aliceFirst.data.pieces[1],
+      { roundId: round.roundId, index: 2, type: 'J', origin: { x: 3, y: 0 }, rotation: 0 },
+    ] } })
+    const extended = await requestPieces(bob, { roundId: round.roundId, fromIndex: 4, count: 2 })
+    const aliceLater = await requestPieces(alice, { roundId: round.roundId, fromIndex: 4, count: 2 })
+    expect(aliceLater).toEqual(extended)
+    expect(extended.ok && extended.data.pieces.map(({ index }) => index)).toEqual([4, 5])
+  })
+
+  it('rejects piece requests without membership and validates round, index, count, phase, and lookahead', async () => {
+    await setup()
+    const absent = await client()
+    expect(await requestPieces(absent, { roundId: 'round-1', fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+
+    const host = await client()
+    await join(host, 'piece-validation-join', 'piece-validation', 'Host')
+    expect(await requestPieces(host, { roundId: 'round-1', fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+    const { data: round } = await start(host, 'piece-validation-start')
+    expect(await requestPieces(host, { roundId: 'stale-round', fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+
+    const invalid = [
+      null,
+      { roundId: '', fromIndex: 0, count: 1 },
+      { roundId: round.roundId, fromIndex: -1, count: 1 },
+      { roundId: round.roundId, fromIndex: 0.5, count: 1 },
+      { roundId: round.roundId, fromIndex: 0, count: 0 },
+      { roundId: round.roundId, fromIndex: 0, count: 17 },
+      { roundId: round.roundId, fromIndex: 0, count: 1.5 },
+      { roundId: round.roundId, fromIndex: Number.MAX_SAFE_INTEGER, count: 2 },
+      { roundId: round.roundId, fromIndex: 65, count: 1 },
+    ]
+    for (const payload of invalid) {
+      expect(await requestPieces(host, payload))
+        .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    }
+    expect(await requestPieces(host, { roundId: round.roundId, fromIndex: 64, count: 1 }))
+      .toMatchObject({ ok: true, data: { pieces: [{ index: 64 }] } })
+  })
+
+  it('starts an independent sequence for another room and a fresh sequence after restart', async () => {
+    await setup()
+    const redHost = await client()
+    const blueHost = await client()
+    await join(redHost, 'piece-red-join', 'red-pieces', 'Red')
+    await join(blueHost, 'piece-blue-join', 'blue-pieces', 'Blue')
+    const redRound = await start(redHost, 'piece-red-start')
+    const blueRound = await start(blueHost, 'piece-blue-start')
+    if (!redRound.ok || !blueRound.ok) throw new Error('Expected both rooms to start')
+    const redFirst = await requestPieces(redHost, { roundId: redRound.data.roundId, fromIndex: 0, count: 1 })
+    const blueFirst = await requestPieces(blueHost, { roundId: blueRound.data.roundId, fromIndex: 0, count: 1 })
+    expect(redFirst.ok && redFirst.data.pieces[0]).toMatchObject({ roundId: redRound.data.roundId, index: 0 })
+    expect(blueFirst.ok && blueFirst.data.pieces[0]).toMatchObject({ roundId: blueRound.data.roundId, index: 0 })
+
+    expect(await topOut(redHost, 'piece-red-topout', redRound.data.roundId, 'piece-red-event')).toEqual({ ok: true, data: {} })
+    const nextRound = await restart(redHost, 'piece-red-restart')
+    if (!nextRound.ok) throw new Error('Expected red room to restart')
+    const reset = await requestPieces(redHost, { roundId: nextRound.data.roundId, fromIndex: 0, count: 2 })
+    expect(reset.ok && reset.data.pieces.map(({ index, roundId }) => ({ index, roundId }))).toEqual([
+      { index: 0, roundId: nextRound.data.roundId },
+      { index: 1, roundId: nextRound.data.roundId },
+    ])
+    expect(await requestPieces(redHost, { roundId: redRound.data.roundId, fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+  })
+
+  it('validates and relays only newer spectra to peers in the same room', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const zoe = await client()
+    await join(alice, 'spectrum-alice-join', 'spectrum-red', 'Alice')
+    await join(bob, 'spectrum-bob-join', 'spectrum-red', 'Bob')
+    await join(zoe, 'spectrum-zoe-join', 'spectrum-blue', 'Zoe')
+    const { data: redRound } = await start(alice, 'spectrum-red-start')
+    await start(zoe, 'spectrum-blue-start')
+
+    const bobUpdate = listen(bob, 'spectrum:updated')
+    const noSenderEcho = expectNoEvent(alice, 'spectrum:updated')
+    const noCrossRoom = expectNoEvent(zoe, 'spectrum:updated')
+    const heights = [0, 2, 5, 8, 10, 7, 3, 1, 0, 0]
+    expect(await updateSpectrum(alice, 'spectrum-valid-1', redRound.roundId, 1, heights))
+      .toEqual({ ok: true, data: {} })
+    expect(await bobUpdate).toEqual({
+      roundId: redRound.roundId,
+      playerId: 'server-player-1',
+      playerName: 'Alice',
+      sequence: 1,
+      heights,
+    })
+    expect(await noSenderEcho).toBe(true)
+    expect(await noCrossRoom).toBe(true)
+
+    const sparseHeights = [...heights]
+    delete sparseHeights[4]
+    for (const [requestId, badHeights] of [
+      ['spectrum-short', heights.slice(1)],
+      ['spectrum-fraction', [0, 1, 2, 3, 4, 5, 6, 7, 8, 0.5]],
+      ['spectrum-negative', [-1, ...heights.slice(1)]],
+      ['spectrum-too-high', [21, ...heights.slice(1)]],
+      ['spectrum-hole', sparseHeights],
+    ] as const) {
+      expect(await updateSpectrum(alice, requestId, redRound.roundId, 2, badHeights))
+        .toMatchObject({ ok: false, error: { code: 'INVALID_SPECTRUM' } })
+    }
+    expect(await updateSpectrum(alice, 'spectrum-invalid-sequence', redRound.roundId, 0, heights))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+
+    const noStaleRelay = expectNoEvent(bob, 'spectrum:updated')
+    expect(await updateSpectrum(alice, 'spectrum-duplicate', redRound.roundId, 1, heights))
+      .toEqual({ ok: true, data: { ignored: true } })
+    expect(await updateSpectrum(alice, 'spectrum-older', redRound.roundId, 0 + 1, heights))
+      .toEqual({ ok: true, data: { ignored: true } })
+    expect(await noStaleRelay).toBe(true)
+
+    const newerRelay = listen(bob, 'spectrum:updated')
+    expect(await updateSpectrum(alice, 'spectrum-valid-2', redRound.roundId, 2, heights))
+      .toEqual({ ok: true, data: {} })
+    expect((await newerRelay).sequence).toBe(2)
+    const noOlderRelay = expectNoEvent(bob, 'spectrum:updated')
+    expect(await updateSpectrum(alice, 'spectrum-older', redRound.roundId, 1, heights))
+      .toEqual({ ok: true, data: { ignored: true } })
+    expect(await noOlderRelay).toBe(true)
+    expect(await updateSpectrum(alice, 'spectrum-stale-round', 'stale-round', 3, heights))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+  })
+
+  it('resets spectrum sequence for a new round and rejects updates from eliminated members', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const carol = await client()
+    await join(alice, 'spectrum-reset-alice', 'spectrum-reset', 'Alice')
+    await join(bob, 'spectrum-reset-bob', 'spectrum-reset', 'Bob')
+    await join(carol, 'spectrum-reset-carol', 'spectrum-reset', 'Carol')
+    const { data: round } = await start(alice, 'spectrum-reset-start')
+    expect(await updateSpectrum(alice, 'spectrum-reset-seq-3', round.roundId, 3, Array(10).fill(0)))
+      .toEqual({ ok: true, data: {} })
+    expect(await updateSpectrum(alice, 'spectrum-reset-old-seq', round.roundId, 2, Array(10).fill(0)))
+      .toEqual({ ok: true, data: { ignored: true } })
+
+    expect(await topOut(carol, 'spectrum-reset-topout', round.roundId, 'spectrum-reset-event'))
+      .toEqual({ ok: true, data: {} })
+    expect(await updateSpectrum(carol, 'spectrum-eliminated', round.roundId, 1, Array(10).fill(0)))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
+
+    const nextRound = await topOut(bob, 'spectrum-reset-bob-out', round.roundId, 'spectrum-reset-bob-event')
+    expect(nextRound).toEqual({ ok: true, data: {} })
+    const restarted = await restart(alice, 'spectrum-reset-restart')
+    if (!restarted.ok) throw new Error('Expected a new round after game over')
+    const restartedRelay = listen<{ sequence: number; roundId: string }>(bob, 'spectrum:updated')
+    expect(await updateSpectrum(alice, 'spectrum-reset-seq-1', restarted.data.roundId, 1, Array(10).fill(0)))
+      .toEqual({ ok: true, data: {} })
+    expect(await restartedRelay).toMatchObject({ sequence: 1, roundId: restarted.data.roundId })
+  })
+
+  it('routes n minus one penalties to active opponents only and deduplicates clear events', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const carol = await client()
+    const zoe = await client()
+    await join(alice, 'lines-alice-join', 'lines-red', 'Alice')
+    await join(bob, 'lines-bob-join', 'lines-red', 'Bob')
+    await join(carol, 'lines-carol-join', 'lines-red', 'Carol')
+    await join(zoe, 'lines-zoe-join', 'lines-blue', 'Zoe')
+    const { data: redRound } = await start(alice, 'lines-red-start')
+    await start(zoe, 'lines-blue-start')
+    expect(await topOut(carol, 'lines-carol-topout', redRound.roundId, 'lines-carol-event'))
+      .toEqual({ ok: true, data: {} })
+    expect(await reportLines(carol, 'lines-eliminated-sender', redRound.roundId, 'eliminated-clear', 2))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
+
+    for (const count of [0, 5, 1.5]) {
+      expect(await reportLines(alice, `lines-invalid-${count}`, redRound.roundId, `invalid-${count}`, count))
+        .toMatchObject({ ok: false, error: { code: 'INVALID_LINE_COUNT' } })
+    }
+    expect(await reportLines(alice, 'lines-invalid-string', redRound.roundId, 'invalid-string', '2' as unknown as number))
+      .toMatchObject({ ok: false, error: { code: 'INVALID_LINE_COUNT' } })
+    expect(await reportLines(alice, 'lines-stale-round', 'stale-round', 'stale-event', 2))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+    expect(await reportLines(alice, 'lines-bad-event', redRound.roundId, '', 2))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+
+    const noOneLinePenalty = expectNoEvent(bob, 'penalty:received')
+    expect(await reportLines(alice, 'lines-count-1', redRound.roundId, 'clear-one', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0 } })
+    expect(await noOneLinePenalty).toBe(true)
+
+    const noSenderPenalty = expectNoEvent(alice, 'penalty:received')
+    const noEliminatedPenalty = expectNoEvent(carol, 'penalty:received')
+    const noCrossRoomPenalty = expectNoEvent(zoe, 'penalty:received')
+    for (const count of [2, 3, 4]) {
+      const expectedCount = count - 1
+      const received = listen<{ roundId: string; fromPlayerId: string; count: number; indestructible: boolean }>(bob, 'penalty:received')
+      expect(await reportLines(alice, `lines-count-${count}`, redRound.roundId, `clear-${count}`, count))
+        .toEqual({ ok: true, data: { penaltyCount: expectedCount } })
+      expect(await received).toEqual({
+        roundId: redRound.roundId,
+        fromPlayerId: 'server-player-1',
+        count: expectedCount,
+        indestructible: true,
+      })
+    }
+    expect(await noSenderPenalty).toBe(true)
+    expect(await noEliminatedPenalty).toBe(true)
+    expect(await noCrossRoomPenalty).toBe(true)
+
+    const gameOver = listen<GameOverPayload>(bob, 'game:over')
+    expect(await topOut(alice, 'lines-alice-topout', redRound.roundId, 'lines-alice-event'))
+      .toEqual({ ok: true, data: {} })
+    expect(await gameOver).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
+    const noDuplicatePenalty = expectNoEvent(bob, 'penalty:received')
+    expect(await reportLines(alice, 'lines-duplicate-request', redRound.roundId, 'clear-2', 4))
+      .toEqual({ ok: true, data: { penaltyCount: 1 } })
+    expect(await noDuplicatePenalty).toBe(true)
+
+    const nextRound = await restart(alice, 'lines-restart')
+    if (!nextRound.ok) throw new Error('Expected a new round after game over')
+    const newRoundPenalty = listen(bob, 'penalty:received')
+    expect(await reportLines(alice, 'lines-new-round-event', nextRound.data.roundId, 'clear-2', 3))
+      .toEqual({ ok: true, data: { penaltyCount: 2 } })
+    expect(await newRoundPenalty).toMatchObject({ roundId: nextRound.data.roundId, count: 2 })
+    expect(await reportLines(alice, 'lines-old-round-event', redRound.roundId, 'clear-new', 2))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+  })
+
+  it('rejects spectrum and line-clear commands without membership or outside a running round', async () => {
+    await setup()
+    const absent = await client()
+    expect(await updateSpectrum(absent, 'spectrum-absent', 'round-1', 1, Array(10).fill(0)))
+      .toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+    expect(await reportLines(absent, 'lines-absent', 'round-1', 'absent-event', 2))
+      .toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+
+    const host = await client()
+    await join(host, 'spectrum-waiting-join', 'spectrum-waiting', 'Host')
+    expect(await updateSpectrum(host, 'spectrum-waiting', 'round-1', 1, Array(10).fill(0)))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+    expect(await reportLines(host, 'lines-waiting', 'round-1', 'waiting-event', 2))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+  })
+
+  it('rejects piece requests from an eliminated player', async () => {
+    await setup()
+    const host = await client()
+    const eliminated = await client()
+    const survivor = await client()
+    await join(host, 'inactive-piece-host-join', 'inactive-piece', 'Host')
+    await join(eliminated, 'inactive-piece-eliminated-join', 'inactive-piece', 'Eliminated')
+    await join(survivor, 'inactive-piece-survivor-join', 'inactive-piece', 'Survivor')
+    const started = await start(host, 'inactive-piece-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    expect(await topOut(eliminated, 'inactive-piece-topout', started.data.roundId, 'inactive-piece-event'))
+      .toEqual({ ok: true, data: {} })
+    expect(await requestPieces(eliminated, { roundId: started.data.roundId, fromIndex: 0, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
+    const hostPiece = await requestPieces(host, { roundId: started.data.roundId, fromIndex: 0, count: 1 })
+    const survivorPiece = await requestPieces(survivor, { roundId: started.data.roundId, fromIndex: 0, count: 1 })
+    expect(survivorPiece).toEqual(hostPiece)
+  })
+
+  it('enforces the absolute piece-sequence limit at the end of a long round', async () => {
+    await setup()
+    const host = await client()
+    await join(host, 'piece-limit-join', 'piece-limit', 'Host')
+    const started = await start(host, 'piece-limit-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    let cachedEnd = 0
+    while (cachedEnd < 4096) {
+      const fromIndex = Math.min(cachedEnd + 64, 4080)
+      const count = Math.min(16, 4096 - fromIndex)
+      const response = await requestPieces(host, { roundId: started.data.roundId, fromIndex, count })
+      expect(response.ok).toBe(true)
+      cachedEnd = fromIndex + count
+    }
+    expect(await requestPieces(host, { roundId: started.data.roundId, fromIndex: 4096, count: 1 }))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    expect(await requestPieces(host, { roundId: started.data.roundId, fromIndex: 4095, count: 1 }))
+      .toMatchObject({ ok: true, data: { pieces: [{ index: 4095 }] } })
+  })
+
+  it('handles top-out idempotently, rejects stale rounds, and ends on the last active player', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const carol = await client()
+    await join(alice, 'topout-alice-join', 'topout-room', 'Alice')
+    await join(bob, 'topout-bob-join', 'topout-room', 'Bob')
+    await join(carol, 'topout-carol-join', 'topout-room', 'Carol')
+    const started = await start(alice, 'topout-start')
+    if (!started.ok) throw new Error('Expected round to start')
+    expect(await topOut(bob, 'topout-stale', 'old-round', 'stale')).toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+    expect(await topOut(bob, 'topout-bad-event', started.data.roundId, '')).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    expect(await topOut(bob, 'topout-long-event', started.data.roundId, 'e'.repeat(65)))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+
+    const aliceEliminated = listen<PlayerEliminatedPayload>(alice, 'player:eliminated')
+    const bobSeesElimination = listen<PlayerEliminatedPayload>(bob, 'player:eliminated')
+    const carolSeesElimination = listen<PlayerEliminatedPayload>(carol, 'player:eliminated')
+    expect(await topOut(alice, 'topout-alice-out', started.data.roundId, 'alice-event')).toEqual({ ok: true, data: {} })
+    const aliceEvent = await aliceEliminated
+    expect(aliceEvent).toMatchObject({ playerId: 'server-player-1', playerName: 'Alice', roundId: started.data.roundId, reason: 'top_out' })
+    expect(await bobSeesElimination).toEqual(aliceEvent)
+    expect(await carolSeesElimination).toEqual(aliceEvent)
+
+    const duplicateElimination = listen<PlayerEliminatedPayload>(alice, 'player:eliminated', 60).then(() => false).catch(() => true)
+    expect(await topOut(alice, 'topout-alice-retry', started.data.roundId, 'alice-event')).toEqual({ ok: true, data: {} })
+    expect(await duplicateElimination).toBe(true)
+    expect(await topOut(alice, 'topout-alice-new-event', started.data.roundId, 'alice-event-new'))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
+
+    const gameOver = listen<GameOverPayload>(carol, 'game:over')
+    const bobEvent = listen<PlayerEliminatedPayload>(carol, 'player:eliminated')
+    await topOut(bob, 'topout-bob-out', started.data.roundId, 'bob-event')
+    expect(await bobEvent).toMatchObject({ playerId: 'server-player-2', reason: 'top_out' })
+    expect(await gameOver).toEqual({ roundId: started.data.roundId, reason: 'last_player', winner: { playerId: 'server-player-3', playerName: 'Carol' } })
+    const duplicateGameOver = listen<GameOverPayload>(carol, 'game:over', 60).then(() => false).catch(() => true)
+    expect(await topOut(carol, 'topout-after-over', started.data.roundId, 'carol-event')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
+    expect(await duplicateGameOver).toBe(true)
+  })
+
+  it('ends a solo top-out with no winner and the frozen solo_top_out reason', async () => {
+    await setup()
+    const solo = await client()
+    await join(solo, 'solo-join', 'solo-room', 'Solo')
+    const soloStart = await start(solo, 'solo-start')
+    if (!soloStart.ok) throw new Error('Expected solo round to start')
+    const soloOver = listen<GameOverPayload>(solo, 'game:over')
+    await topOut(solo, 'solo-out', soloStart.data.roundId, 'solo-event')
+    expect(await soloOver).toEqual({ roundId: soloStart.data.roundId, reason: 'solo_top_out', winner: null })
+  })
+
+  it('resolves running disconnects after membership and host notifications', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const carol = await client()
+    await join(alice, 'disconnect-alice-join', 'disconnect-room', 'Alice')
+    await join(bob, 'disconnect-bob-join', 'disconnect-room', 'Bob')
+    await join(carol, 'disconnect-carol-join', 'disconnect-room', 'Carol')
+    const started = await start(alice, 'disconnect-start')
+    if (!started.ok) throw new Error('Expected round to start')
+
+    const hostLeft = listen(bob, 'room:playerLeft')
+    const hostChanged = listen(bob, 'room:hostChanged')
+    const aliceLeftCarol = listen(carol, 'room:playerLeft')
+    alice.disconnect()
+    expect(await hostLeft).toMatchObject({ playerId: 'server-player-1', reason: 'disconnect' })
+    expect(await hostChanged).toEqual({ playerId: 'server-player-2', playerName: 'Bob' })
+    expect(await aliceLeftCarol).toMatchObject({ playerId: 'server-player-1', reason: 'disconnect' })
+
+    const gameOver = listen<GameOverPayload>(carol, 'game:over')
+    const lastLeft = listen(carol, 'room:playerLeft')
+    bob.disconnect()
+    expect(await lastLeft).toMatchObject({ playerId: 'server-player-2', reason: 'disconnect' })
+    expect(await gameOver).toEqual({ roundId: started.data.roundId, reason: 'last_player', winner: { playerId: 'server-player-3', playerName: 'Carol' } })
+  })
+
+  it('treats room:leave during a running round as departure and elects the last survivor', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const carol = await client()
+    await join(alice, 'leave-alice-join', 'leave-room', 'Alice')
+    await join(bob, 'leave-bob-join', 'leave-room', 'Bob')
+    await join(carol, 'leave-carol-join', 'leave-room', 'Carol')
+    const started = await start(alice, 'leave-start')
+    if (!started.ok) throw new Error('Expected round to start')
+
+    const aliceLeft = listen(bob, 'room:playerLeft')
+    const hostChanged = listen(bob, 'room:hostChanged')
+    await leave(alice, 'leave-alice')
+    expect(await aliceLeft).toMatchObject({ playerId: 'server-player-1', reason: 'leave' })
+    expect(await hostChanged).toEqual({ playerId: 'server-player-2', playerName: 'Bob' })
+
+    const bobLeft = listen(carol, 'room:playerLeft')
+    const gameOver = listen<GameOverPayload>(carol, 'game:over')
+    await leave(bob, 'leave-bob')
+    expect(await bobLeft).toMatchObject({ playerId: 'server-player-2', reason: 'leave' })
+    expect(await gameOver).toEqual({ roundId: started.data.roundId, reason: 'last_player', winner: { playerId: 'server-player-3', playerName: 'Carol' } })
+  })
+
+  it('isolates lifecycle notifications between rooms', async () => {
+    await setup()
+    const solo = await client()
+    const other = await client()
+    await join(solo, 'isolated-solo-join', 'solo', 'Solo')
+    await join(other, 'isolated-other-join', 'other', 'Other')
+    const otherStarted = listen<GameRoundData>(other, 'game:started', 60).then(() => false).catch(() => true)
+    const started = await start(solo, 'isolated-start')
+    if (!started.ok) throw new Error('Expected round to start')
+    expect(await otherStarted).toBe(true)
+    const over = listen<GameOverPayload>(other, 'game:over', 60).then(() => false).catch(() => true)
+    solo.disconnect()
+    expect(await over).toBe(true)
+  })
+
+  it('caps unique command acknowledgements per socket without evicting retry history', async () => {
+    await setup()
+    const socket = await client()
+
+    for (let offset = 0; offset < MAX_CACHED_COMMANDS_PER_SOCKET; offset += 256) {
+      const batch = Array.from({ length: 256 }, (_, index) => start(socket, `cache-${offset + index}`))
+      const responses = await Promise.all(batch)
+      expect(responses.every((response) => !response.ok && response.error.code === 'NOT_IN_ROOM')).toBe(true)
+    }
+
+    expect(await start(socket, 'cache-0')).toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+    expect(await join(socket, 'cache-0', 'other', 'Other'))
+      .toMatchObject({ ok: false, error: { code: 'REQUEST_ID_REUSED' } })
+    expect(await start(socket, 'cache-overflow'))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+  })
+
+  it('caps line-clear event history per player per round while replaying accepted events', async () => {
+    await setup()
+    const host = await client()
+    const bob = await client()
+    await join(host, 'line-cache-join', 'line-cache', 'Host')
+    await join(bob, 'line-cache-bob-join', 'line-cache', 'Bob')
+    const started = await start(host, 'line-cache-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    for (let offset = 0; offset < MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND; offset += 256) {
+      const batch = Array.from({ length: 256 }, (_, index) => {
+        const eventNumber = offset + index
+        return reportLines(host, `line-cache-r-${eventNumber}`, started.data.roundId, `line-cache-e-${eventNumber}`, 1)
+      })
+      const responses = await Promise.all(batch)
+      expect(responses.every((response) => response.ok && response.data.penaltyCount === 0)).toBe(true)
+    }
+
+    expect(await reportLines(host, 'line-cache-replay', started.data.roundId, 'line-cache-e-0', 4))
+      .toEqual({ ok: true, data: { penaltyCount: 0 } })
+    expect(await reportLines(host, 'line-cache-overflow', started.data.roundId, 'line-cache-overflow-event', 1))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+    expect(await reportLines(bob, 'line-cache-bob-first', started.data.roundId, 'line-cache-bob-event', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0 } })
   })
 })

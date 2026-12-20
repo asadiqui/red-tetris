@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PieceDescriptor } from '@red-tetris/shared'
 import { DomainError, Game, Piece, Player } from './index.js'
+import { validateOpaqueId } from './validation.js'
 
 const pieceDescriptor = (overrides: Partial<PieceDescriptor> = {}): PieceDescriptor => ({
   roundId: 'round-1',
@@ -23,6 +24,13 @@ function expectDomainError(action: () => unknown, code: DomainError['code']): vo
     expect((error as DomainError).code).toBe(code)
   }
 }
+
+describe('opaque identifiers', () => {
+  it('accepts identifiers up to 64 characters and rejects longer values', () => {
+    expect(validateOpaqueId('i'.repeat(64), 'id')).toBe('i'.repeat(64))
+    expect(() => validateOpaqueId('i'.repeat(65), 'id')).toThrow(DomainError)
+  })
+})
 
 describe('Player', () => {
   it('uses a class prototype and normalizes valid room and display names', () => {
@@ -191,6 +199,15 @@ describe('Game', () => {
     expectDomainError(() => empty.finishRound('no_active_players', 'unknown'), 'BAD_REQUEST')
     empty.finishRound('no_active_players', null)
     expect(empty.phase).toBe('over')
+
+    const multiplayerEmpty = new Game('multiplayer-empty')
+    multiplayerEmpty.addPlayer(player('multi-a', 'multiplayer-empty'))
+    multiplayerEmpty.addPlayer(player('multi-b', 'multiplayer-empty', 'Bob'))
+    multiplayerEmpty.startRound('multi-a', 'multi-empty-round')
+    multiplayerEmpty.eliminatePlayer('multi-a')
+    multiplayerEmpty.eliminatePlayer('multi-b')
+    multiplayerEmpty.finishRound('no_active_players', null)
+    expect(multiplayerEmpty.phase).toBe('over')
     expectDomainError(() => new Game('  '), 'BAD_REQUEST')
   })
 
@@ -224,6 +241,7 @@ describe('Game', () => {
     expect(game.roundId).toBe('round-2')
     expect(game.winner).toBeNull()
     expect(game.pieceSequence).toEqual([])
+    expect(game.pieceCount).toBe(0)
     expect(game.players.every((member) => member.active)).toBe(true)
     expect(game.host).toBe(host)
   })
@@ -233,6 +251,7 @@ describe('Game', () => {
     game.addPlayer(player('host'))
     game.startRound('host', 'round-1')
     const piece = game.appendPiece(pieceDescriptor())
+    expect(game.pieceCount).toBe(1)
     expect(game.pieceAt(0)).toBe(piece)
     expect(game.pieceAt(1)).toBeNull()
     expectDomainError(() => game.pieceAt(-1), 'BAD_REQUEST')
@@ -240,6 +259,7 @@ describe('Game', () => {
     expectDomainError(() => game.appendPiece(pieceDescriptor({ index: 2 })), 'BAD_REQUEST')
     game.pieceSequence.pop()
     expect(game.pieceSequence).toHaveLength(1)
+    expect(game.pieceCount).toBe(1)
     game.eliminatePlayer('host')
     game.finishRound('solo_top_out', null)
   })
