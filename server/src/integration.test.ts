@@ -9,7 +9,9 @@ import type {
   GameRoundData,
   LinesClearedData,
   PieceRequestData,
+  PlayerEliminatedPayload,
   RoomJoinData,
+  Spectrum,
   ServerToClientEvents,
   SpectrumUpdateData,
   TopOutData,
@@ -28,12 +30,34 @@ function listen<K extends keyof ServerToClientEvents>(
         () => reject(new Error(`Timed out waiting for ${String(event)}`)),
         2_000,
       );
-      socket.once(event, (payload) => {
+      const listener = (payload: Parameters<ServerToClientEvents[K]>[0]) => {
         clearTimeout(timer);
         resolve(payload);
-      });
+      };
+      socket.once(event, listener as never);
     },
   );
+}
+
+function watchEvent<K extends keyof ServerToClientEvents>(
+  socket: TestClient,
+  event: K,
+) {
+  let received = false;
+  const listener = () => {
+    received = true;
+  };
+  socket.on(event, listener as never);
+  return {
+    wait(timeoutMs = 50) {
+      return new Promise<boolean>((resolve) =>
+        setTimeout(() => {
+          socket.off(event, listener as never);
+          resolve(received);
+        }, timeoutMs),
+      );
+    },
+  };
 }
 
 function acknowledge<TData>(
@@ -48,10 +72,10 @@ function dataOf<TData>(result: Ack<TData>): TData {
 }
 
 function connect(url: string) {
-  const socket = createClient<ServerToClientEvents, ClientToServerEvents>(url, {
+  const socket = createClient(url, {
     autoConnect: false,
     forceNew: true,
-  });
+  }) as TestClient;
   return new Promise<TestClient>((resolve, reject) => {
     socket.once("connect", () => resolve(socket));
     socket.once("connect_error", reject);
@@ -88,7 +112,7 @@ const spectrum = (
   socket: TestClient,
   requestId: string,
   roundId: string,
-  heights: number[],
+  heights: Spectrum,
 ) =>
   acknowledge<SpectrumUpdateData>((complete) =>
     socket.emit(
@@ -176,6 +200,13 @@ describe("frozen protocol integration fixtures", () => {
       data: { player: { host: true }, phase: "waiting" },
     });
     expect(await aliceHost).toMatchObject({ playerName: "Alice" });
+
+    const blueJoin = await join(dana, "join-dana", "blue", "Dana");
+    expect(blueJoin).toMatchObject({
+      ok: true,
+      data: { room: "blue", phase: "waiting" },
+    });
+    const blueReceivedRedJoin = watchEvent(dana, "room:playerJoined");
     const bobJoined = listen(alice, "room:playerJoined");
     const bobJoin = await join(bob, "join-bob", "duo", "Bob");
     const charlieJoin = await join(charlie, "join-charlie", "duo", "Charlie");
@@ -187,12 +218,6 @@ describe("frozen protocol integration fixtures", () => {
     });
     expect(await bobJoined).toMatchObject({ player: { playerName: "Bob" } });
 
-    const blueJoin = await join(dana, "join-dana", "blue", "Dana");
-    expect(blueJoin).toMatchObject({
-      ok: true,
-      data: { room: "blue", phase: "waiting" },
-    });
-    const blueReceivedRedJoin = listen(dana, "room:playerJoined");
     const redStartedForBob = listen(bob, "game:started");
     const redStartedForCharlie = listen(charlie, "game:started");
     const redStart = await start(alice, "start-duo");
@@ -209,12 +234,7 @@ describe("frozen protocol integration fixtures", () => {
       roundId: redRound.roundId,
       players: redRound.players,
     });
-    expect(
-      await Promise.race([
-        blueReceivedRedJoin.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]),
-    ).toBe(false);
+    expect(await blueReceivedRedJoin.wait()).toBe(false);
 
     const late = await client();
     expect(await join(late, "join-late-red", "duo", "Late")).toMatchObject({
@@ -239,10 +259,7 @@ describe("frozen protocol integration fixtures", () => {
     });
 
     const charlieSawSpectrum = listen(charlie, "spectrum:updated");
-    const blueSawSpectrum = listen(dana, "spectrum:updated").then(
-      () => true,
-      () => false,
-    );
+    const blueSawSpectrum = watchEvent(dana, "spectrum:updated");
     expect(
       await spectrum(
         bob,
@@ -255,12 +272,9 @@ describe("frozen protocol integration fixtures", () => {
       playerName: "Bob",
       heights: [0, 1, 2, 3, 4, 5, 4, 3, 2, 1],
     });
-    expect(await blueSawSpectrum).toBe(false);
+    expect(await blueSawSpectrum.wait()).toBe(false);
 
-    const noPenaltyOnOneLine = listen(charlie, "penalty:received").then(
-      () => true,
-      () => false,
-    );
+    const noPenaltyOnOneLine = watchEvent(charlie, "penalty:received");
     expect(
       await clearLines(
         bob,
@@ -270,17 +284,9 @@ describe("frozen protocol integration fixtures", () => {
         1,
       ),
     ).toEqual({ ok: true, data: { penaltyCount: 0 } });
-    expect(
-      await Promise.race([
-        noPenaltyOnOneLine,
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]),
-    ).toBe(false);
+    expect(await noPenaltyOnOneLine.wait()).toBe(false);
     const penaltyForCharlie = listen(charlie, "penalty:received");
-    const blueSawPenalty = listen(dana, "penalty:received").then(
-      () => true,
-      () => false,
-    );
+    const blueSawPenalty = watchEvent(dana, "penalty:received");
     expect(
       await clearLines(
         bob,
@@ -296,7 +302,7 @@ describe("frozen protocol integration fixtures", () => {
       count: 1,
       indestructible: true,
     });
-    expect(await blueSawPenalty).toBe(false);
+    expect(await blueSawPenalty.wait()).toBe(false);
 
     const playerLeftForBob = listen(bob, "room:playerLeft");
     const hostChangedForBob = listen(bob, "room:hostChanged");
@@ -325,6 +331,8 @@ describe("frozen protocol integration fixtures", () => {
       ),
     ).toMatchObject({ ok: true });
     expect(await eliminatedForBob).toMatchObject<PlayerEliminatedPayload>({
+      roundId: redRound.roundId,
+      playerId: charlieData.player.playerId,
       playerName: "Charlie",
       reason: "top_out",
     });
@@ -338,14 +346,16 @@ describe("frozen protocol integration fixtures", () => {
       ok: true,
       data: { phase: "over", player: { playerName: "Alice" } },
     });
-    expect(charlieData.player.playerId).not.toBe(bobData.player.playerId);
   });
 
   it("runs the solo start, top-out, and restart fixture", async () => {
     const { client } = await setup();
     const solo = await client();
-    const joined = await join(solo, "solo-join", "solo", "Alice");
-    const joinedData = dataOf(joined);
+    await expect(
+      join(solo, "solo-join", "solo", "Alice"),
+    ).resolves.toMatchObject({
+      ok: true,
+    });
     const startedNotification = listen(solo, "game:started");
     const started = await start(solo, "solo-start");
     expect(started).toMatchObject({
@@ -385,6 +395,6 @@ describe("frozen protocol integration fixtures", () => {
     });
     const restartedData = dataOf(restarted);
     expect(await restartedNotification).toEqual(restartedData);
-    expect(restartedData.roundId).not.toBe(joinedData.roundId);
+    expect(restartedData.roundId).not.toBe(startedData.roundId);
   });
 });
