@@ -26,7 +26,7 @@ describe('bootstrap HTTP server', () => {
     expect(() => startGameServer(Number.NaN, () => {}, () => {})).toThrow('PORT must be an integer from 0 through 65535')
   })
 
-  it('serves health and returns 404 for unknown paths', async () => {
+  it('serves health and lets the SPA handle unknown non-asset paths', async () => {
     let onListening!: () => void
     const listening = new Promise<void>((resolve) => { onListening = resolve })
     const server = startGameServer(0, onListening, () => {})
@@ -38,7 +38,11 @@ describe('bootstrap HTTP server', () => {
     const health = await fetch(`${base}/health`)
     expect(health.status).toBe(200)
     expect(await health.json()).toEqual({ ok: true })
-    expect((await fetch(`${base}/missing`)).status).toBe(404)
+    const fallback = await fetch(`${base}/missing`)
+    expect([200, 503]).toContain(fallback.status)
+    if (fallback.status === 200) {
+      expect(fallback.headers.get('content-type')).toContain('text/html')
+    }
   })
 
   it('reports a readable callback error when the port is already occupied', async () => {

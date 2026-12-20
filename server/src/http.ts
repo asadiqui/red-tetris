@@ -31,26 +31,17 @@ const send = (
   response.end(body);
 };
 
-const decodeSegments = (pathname: string): string[] | undefined => {
-  try {
-    return pathname
-      .split("/")
-      .slice(1)
-      .map((segment) => decodeURIComponent(segment));
-  } catch {
-    return undefined;
-  }
-};
-
-const isValidRouteValue = (value: string | undefined): value is string => {
-  const normalized = value?.trim();
-  return (
-    normalized !== undefined &&
-    normalized.length > 0 &&
-    normalized.length <= 64 &&
-    !/[\u0000-\u001f\u007f]/.test(normalized) &&
-    !/[\\/]/.test(normalized)
-  );
+const decodeSegments = (pathname: string): string[] => {
+  return pathname
+    .split("/")
+    .slice(1)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
 };
 
 async function readBuildFile(buildDirectory: string, fileSegments: string[]) {
@@ -143,11 +134,6 @@ export function createHttpHandler(buildDirectory: string) {
     }
 
     const segments = decodeSegments(pathname);
-    if (!segments) {
-      send(response, 400, "Bad request");
-      return;
-    }
-
     const headOnly = request.method === "HEAD";
     const fileSegments =
       segments.at(-1) === "" ? segments.slice(0, -1) : segments;
@@ -158,27 +144,20 @@ export function createHttpHandler(buildDirectory: string) {
       return;
 
     const finalSegment = fileSegments.at(-1) ?? "";
-    const looksLikeAsset =
-      finalSegment.includes(".") || fileSegments[0] === "assets";
-    if (looksLikeAsset) {
+    const extension = finalSegment
+      .slice(finalSegment.lastIndexOf("."))
+      .toLowerCase();
+    if (CONTENT_TYPES[extension] !== undefined || extension === ".map") {
       send(response, 404, "Not found");
       return;
     }
 
     if (
-      pathname === "/" ||
-      (fileSegments.length === 2 &&
-        isValidRouteValue(fileSegments[0]) &&
-        isValidRouteValue(fileSegments[1]))
+      await serveBuildFile(response, buildDirectory, ["index.html"], headOnly)
     ) {
-      if (
-        await serveBuildFile(response, buildDirectory, ["index.html"], headOnly)
-      )
-        return;
-      send(response, 503, "Client build is unavailable");
       return;
     }
 
-    send(response, 404, "Not found");
+    send(response, 503, "Client build is unavailable");
   };
 }

@@ -89,16 +89,12 @@ describe("HTTP client serving", () => {
     expect(favicon.headers.get("content-type")).toBe("image/svg+xml");
   });
 
-  it("returns real 404s for missing assets and invalid SPA paths", async () => {
+  it("returns real 404s for missing assets with known build-file extensions", async () => {
     const baseUrl = await setup();
     for (const path of [
       "/assets/missing.js",
       "/favicon.png",
-      "/one/two/three",
-      "/unknown",
-      "//Alice",
-      "/red/%00Alice",
-      `/${"r".repeat(65)}/Alice`,
+      "/assets/app.js.map",
     ]) {
       const response = await fetch(`${baseUrl}${path}`);
       expect(response.status, path).toBe(404);
@@ -109,11 +105,29 @@ describe("HTTP client serving", () => {
     }
   });
 
-  it("rejects malformed percent-encoding instead of treating it as a route", async () => {
+  it("serves the SPA for names with dots, rooms named assets, and encoded slashes", async () => {
     const baseUrl = await setup();
-    const response = await fetch(`${baseUrl}/%E0%A4%A`);
-    expect(response.status).toBe(400);
-    expect(await response.text()).toBe("Bad request");
+    for (const path of ["/red/J.Doe", "/assets/Alice", "/a%2Fb/alice"]) {
+      const response = await fetch(`${baseUrl}${path}`);
+      expect(response.status, path).toBe(200);
+      expect(await response.text(), path).toContain("<!doctype html>");
+    }
+  });
+
+  it("lets the client handle malformed and wrong-shape URLs", async () => {
+    const baseUrl = await setup();
+    for (const path of [
+      "/red/100%",
+      "/unknown",
+      "/one/two/three",
+      "//Alice",
+      "/red/%00Alice",
+      `/${"r".repeat(65)}/Alice`,
+    ]) {
+      const response = await fetch(`${baseUrl}${path}`);
+      expect(response.status, path).toBe(200);
+      expect(await response.text(), path).toContain("<!doctype html>");
+    }
   });
 
   it("does not expose dotfiles, source maps, dependency directories, or paths outside the build", async () => {
@@ -124,7 +138,12 @@ describe("HTTP client serving", () => {
       "/node_modules/private.js",
       "/..%2F.env",
     ]) {
-      expect((await fetch(`${baseUrl}${path}`)).status, path).toBe(404);
+      const response = await fetch(`${baseUrl}${path}`);
+      const shouldFallBackToSpa = path === "/.env" || path === "/..%2F.env";
+      expect(response.status, path).toBe(shouldFallBackToSpa ? 200 : 404);
+      if (shouldFallBackToSpa) {
+        expect(await response.text(), path).toContain("<!doctype html>");
+      }
     }
   });
 
