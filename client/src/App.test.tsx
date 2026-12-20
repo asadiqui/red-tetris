@@ -48,6 +48,11 @@ describe('App routing', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Red Tetris' })).toBeInTheDocument()
   })
 
+  it.each(['/', '/red/alice'])('draws the animated background on %s', (path) => {
+    renderAt(path, fakeConnect().connect)
+    expect(screen.getByTestId('animated-background')).toBeInTheDocument()
+  })
+
   it('shows the room from the address in the header', () => {
     renderAt('/Red%20Room/alice', fakeConnect().connect)
     expect(screen.getByRole('banner')).toHaveTextContent('Room: Red Room')

@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { Route as RouterRoute, Routes, useParams } from 'react-router'
+import { AnimatedBackground } from './components/AnimatedBackground'
 import { GameHeader } from './components/GameHeader'
 import type { ConnectRoom } from './game/roomCommands'
 import { ROUTE_USAGE, validateRouteParams } from './routing/validateRoute'
@@ -44,7 +45,8 @@ function RoomRoute({ connectRoom }: AppProps) {
 
 function App({ connectRoom }: AppProps) {
   return (
-    <main className="main-game flex min-h-screen flex-col items-center">
+    <main className="main-game isolate flex min-h-screen flex-col items-center">
+      <AnimatedBackground />
       <Routes>
         <RouterRoute path="/:room/:playerName" element={<RoomRoute connectRoom={connectRoom} />} />
         <RouterRoute
