@@ -44,7 +44,7 @@ jobs:
       - name: Check client formatting
         run: npm run format:check --workspace=client
 
-      # Runs every package's tests and fails if a coverage threshold is missed.
+      # Runs client/server coverage and fails if either package or the combined report misses a threshold.
       - name: Test with coverage
         run: npm run coverage
 
