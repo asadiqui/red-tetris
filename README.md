@@ -4,7 +4,7 @@ Red Tetris is a two-person, browser-based multiplayer Tetris project. The offici
 
 ## Current state
 
-The repository uses npm workspaces for the client, server, and shared protocol package. The client has a minimal React/Vite demo owned by Teammate B. The server provides a health endpoint and Socket.IO room, lifecycle, and shared-piece handlers. Serving the built SPA and its static assets is planned for Step 7 of Teammate A's implementation plan.
+The repository uses npm workspaces for the client, server, and shared protocol package. The React/Vite client is owned by Teammate B. The Node server serves the production SPA and its built static assets, provides a health endpoint, and handles Socket.IO room, lifecycle, piece, spectrum, and penalty events.
 
 The frozen client/server event contract remains in docs/protocol.md. It was preserved without changes during the reset.
 
@@ -26,7 +26,7 @@ From the repository root:
 
 - `npm ci` — clean install using the tracked workspace lockfile.
 - `npm run typecheck` — checks all packages.
-- `npm run build` — builds shared, server, then client. Server output is `server/dist/`; client output is `client/dist/`.
+- `npm run build` — builds shared, server, then client. Server output is `server/dist/`; the server serves the client build from `client/dist/`.
 - `npm test` — runs package tests.
 - `npm run coverage` — runs package coverage commands.
 - `npm run lint` — currently runs the client ESLint configuration; server/shared lint scripts have not been added.
@@ -49,7 +49,7 @@ The server validates ten spectrum heights in the 0–20 range and relays only ne
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 
-The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). The server listens on `PORT` (default 3004); `/health` returns a minimal readiness response. The client dev server proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).
+The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). For production, build the packages with `npm run build`, then start the server with `npm run start --workspace=@red-tetris/server`. The server listens on `PORT` (default 3004), serves `client/dist/index.html` at `/` and as the fallback for non-static paths, and serves static files from that build directory. Missing files with known asset extensions return 404, so the client can display its invalid-address screen for other paths; route values ending in a recognized asset extension are treated as asset requests. If the client build is absent, SPA requests return 503. Dotfiles, dependency directories, and source maps are not served. `/health` returns a minimal readiness response. During development, `npm run dev:server` and `npm run dev:client` run separately; Vite proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).
 
 ## Ownership and constraints
 

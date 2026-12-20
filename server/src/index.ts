@@ -1,23 +1,22 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Server } from 'socket.io'
 import type { ClientToServerEvents, ServerToClientEvents } from '@red-tetris/shared'
+import { createHttpHandler } from './http.js'
 import { registerRoomHandlers, type PieceTypePicker } from './rooms.js'
+
+const serverDirectory = dirname(fileURLToPath(import.meta.url))
+export const DEFAULT_CLIENT_BUILD_DIRECTORY = resolve(serverDirectory, '../../client/dist')
 
 export function createGameServer(
   createPlayerId: () => string = randomUUID,
   createRoundId: () => string = randomUUID,
   pickPieceType?: PieceTypePicker,
+  clientBuildDirectory = DEFAULT_CLIENT_BUILD_DIRECTORY,
 ) {
-  const httpServer = createServer((request, response) => {
-    if (request.url === '/health') {
-      response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify({ ok: true }))
-      return
-    }
-    response.writeHead(404, { 'content-type': 'text/plain' })
-    response.end('Not found')
-  })
+  const httpServer = createServer(createHttpHandler(clientBuildDirectory))
   const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { serveClient: false })
   registerRoomHandlers(io, createPlayerId, createRoundId, pickPieceType)
   return { httpServer, io }
