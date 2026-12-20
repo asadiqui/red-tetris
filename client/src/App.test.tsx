@@ -14,6 +14,7 @@ import { member, renderWithStore, type StateOverrides } from './test/renderWithS
 const fakeConnect = () => {
   const connection: RoomConnection = {
     commands: { start: vi.fn(), restart: vi.fn() },
+    pieceSource: createLocalPieceSource(alwaysPick('O')),
     join: vi.fn(),
     dispose: vi.fn(),
   }
@@ -24,7 +25,7 @@ const fakeConnect = () => {
 const renderAt = (path: string, connectRoom: ConnectRoom, overrides: StateOverrides = {}) =>
   renderWithStore(
     <MemoryRouter initialEntries={[path]}>
-      <App connectRoom={connectRoom} pieceSource={createLocalPieceSource(alwaysPick('O'))} />
+      <App connectRoom={connectRoom} />
     </MemoryRouter>,
     overrides,
   )
@@ -97,6 +98,7 @@ describe('App screens', () => {
     ['over', 'Game over'],
     ['locked', 'Game in progress'],
     ['error', 'Could not join'],
+    ['disconnected', 'Connection lost'],
   ] as const)('shows the right screen in phase %s', async (phase, heading) => {
     const { container } = renderAt('/red/alice', fakeConnect().connect, inPhase(phase))
     await act(async () => {})
@@ -117,7 +119,10 @@ describe('App screens', () => {
   })
 
   it('plays a solo round through the offline room', async () => {
-    const { store } = renderAt('/solo/Alice', createOfflineRoom)
+    const { store } = renderAt(
+      '/solo/Alice',
+      createOfflineRoom(createLocalPieceSource(alwaysPick('O'))),
+    )
     expect(screen.getByRole('heading', { name: 'Room solo' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Start' }))
     await act(async () => {})

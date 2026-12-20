@@ -18,6 +18,7 @@ export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected'
 export type ClientError = AckFailure['error']
 
 export const connectionChanged = createAction<ConnectionStatus>('session/connectionChanged')
+export const connectionLost = createAction('session/connectionLost')
 export const joinRequested =
   createAction<Omit<RoomJoinPayload, 'requestId'>>('session/joinRequested')
 export const joinSucceeded = createAction<RoomJoinData>('session/joinSucceeded')

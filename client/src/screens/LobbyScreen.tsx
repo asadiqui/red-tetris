@@ -1,4 +1,5 @@
 import { useSelector } from 'react-redux'
+import { CommandError } from '../components/CommandError'
 import type { RoomCommands } from '../game/roomCommands'
 import { selectIsHost } from '../store/selectors'
 import type { RootState } from '../store/store'
@@ -25,6 +26,7 @@ export function LobbyScreen({ commands }: LobbyScreenProps) {
           </li>
         ))}
       </ul>
+      <CommandError />
       {isHost ? (
         <button
           type="button"

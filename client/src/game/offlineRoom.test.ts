@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { hardDropped, piecesReceived, spawnNext } from '../store/actions'
 import { makeStore } from '../store/store'
 import { createOfflineRoom, OFFLINE_PLAYER_ID } from './offlineRoom'
+import { createLocalPieceSource } from './pieceSource'
+
+const connectOffline = createOfflineRoom(createLocalPieceSource())
 
 const route = { room: 'solo', playerName: 'Alice' }
 
 const joinedRoom = () => {
   const store = makeStore()
-  const room = createOfflineRoom(store, route)
+  const room = connectOffline(store, route)
   room.join()
   return { store, room }
 }
@@ -80,13 +83,13 @@ describe('createOfflineRoom', () => {
   it('changes nothing until join is called', () => {
     const store = makeStore()
     const before = store.getState()
-    createOfflineRoom(store, route)
+    connectOffline(store, route)
     expect(store.getState()).toBe(before)
   })
 
   it('keeps no extra watcher when joined twice and disposed once', () => {
     const store = makeStore()
-    const room = createOfflineRoom(store, route)
+    const room = connectOffline(store, route)
     room.join()
     room.join()
     room.commands.start()
