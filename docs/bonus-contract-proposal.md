@@ -2,6 +2,8 @@
 
 **Status: proposal for joint review.** This document does not change the frozen mandatory protocol. Teammate A and Teammate B must agree to the choices below before Bonus A2–A4 begin. Once accepted, move the accepted wire additions into a clearly marked bonus section of `docs/protocol.md`, update `shared/` types and fixtures, and link back here for the rationale. Keep all bonus behavior disabled by default.
 
+PR #33 also carries a separate mandatory room-capacity amendment requested during review: at most five connected players per joinable room, enforced by the server with shared `ROOM_FULL` and shown clearly by the client. It is documented as a proposal in `docs/protocol.md` until Teammate B reviews it; it is independent of the bonus features below.
+
 ## Sources and boundaries
 
 - The PDF's bonus section (VI, p. 11) suggests scoring, score persistence, and modes; it does not prescribe formulas, identity, storage, endpoints, or mode rules.

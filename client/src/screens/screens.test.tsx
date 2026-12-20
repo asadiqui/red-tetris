@@ -63,6 +63,13 @@ describe('ErrorScreen', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('playerName is too long')
   })
 
+  it('explains that a room is full and when the player can retry', () => {
+    render(<ErrorScreen error={{ code: 'ROOM_FULL', message: 'Room is full' }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This room is full (maximum 5 players). Try again after someone leaves.',
+    )
+  })
+
   it('falls back to a generic message without an error', () => {
     render(<ErrorScreen error={null} />)
     expect(screen.getByRole('alert')).toHaveTextContent('The server refused to join this room.')
