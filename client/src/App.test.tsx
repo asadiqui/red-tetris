@@ -45,7 +45,21 @@ const inPhase = (phase: SessionPhase): StateOverrides => ({
 describe('App routing', () => {
   it('renders the title on every address', () => {
     renderAt('/', fakeConnect().connect)
-    expect(screen.getByRole('heading', { name: 'Red tetris' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 1, name: 'Red Tetris' })).toBeInTheDocument()
+  })
+
+  it('shows the room from the address in the header', () => {
+    renderAt('/Red%20Room/alice', fakeConnect().connect)
+    expect(screen.getByRole('banner')).toHaveTextContent('Room: Red Room')
+  })
+
+  it.each([
+    ['a wrong-shape address', '/red'],
+    ['an invalid room route', '/red/al%0Aice'],
+  ])('shows no room in the header on %s, even with a room left in the store', (_label, path) => {
+    renderAt(path, fakeConnect().connect, { session: { room: 'old-room' } })
+    expect(screen.getByRole('banner')).not.toHaveTextContent('Room:')
+    expect(screen.getByRole('banner')).not.toHaveTextContent('old-room')
   })
 
   it.each([

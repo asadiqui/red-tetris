@@ -24,3 +24,11 @@ body {
   color: var(--color-crt-text);
   font-family: var(--font-mono);
 }
+
+.main-game {
+  background-image: url('./assets/neon-red-tetris-wallpaper.png');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  min-height: 100vh;
+}

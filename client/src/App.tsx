@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Route as RouterRoute, Routes, useParams } from 'react-router'
+import { GameHeader } from './components/GameHeader'
 import type { ConnectRoom } from './game/roomCommands'
 import { ROUTE_USAGE, validateRouteParams } from './routing/validateRoute'
 import { InvalidUrlScreen } from './screens/InvalidUrlScreen'
@@ -11,27 +12,49 @@ type AppProps = {
 
 const WRONG_SHAPE_MESSAGE = `The address must have exactly two parts. ${ROUTE_USAGE}`
 
+function Page({ room, children }: { readonly room: string | null; readonly children: ReactNode }) {
+  return (
+    <>
+      <GameHeader room={room} />
+      <div className="flex w-full flex-col items-center gap-4 p-4">{children}</div>
+    </>
+  )
+}
+
 function RoomRoute({ connectRoom }: AppProps) {
   const { room, playerName } = useParams()
   const result = useMemo(() => validateRouteParams(room, playerName), [room, playerName])
-  if (!result.ok) return <InvalidUrlScreen message={result.message} />
-  // A new key per room and name so a different address gets a fresh connection
+  if (!result.ok) {
+    return (
+      <Page room={null}>
+        <InvalidUrlScreen message={result.message} />
+      </Page>
+    )
+  }
   return (
-    <RoomScreen
-      key={`${result.route.room}/${result.route.playerName}`}
-      route={result.route}
-      connectRoom={connectRoom}
-    />
+    <Page room={result.route.room}>
+      <RoomScreen
+        key={`${result.route.room}/${result.route.playerName}`}
+        route={result.route}
+        connectRoom={connectRoom}
+      />
+    </Page>
   )
 }
 
 function App({ connectRoom }: AppProps) {
   return (
-    <main className="flex min-h-screen flex-col items-center gap-4 p-4">
-      <h1 className="text-lg text-crt-accent">Red tetris</h1>
+    <main className="main-game flex min-h-screen flex-col items-center">
       <Routes>
         <RouterRoute path="/:room/:playerName" element={<RoomRoute connectRoom={connectRoom} />} />
-        <RouterRoute path="*" element={<InvalidUrlScreen message={WRONG_SHAPE_MESSAGE} />} />
+        <RouterRoute
+          path="*"
+          element={
+            <Page room={null}>
+              <InvalidUrlScreen message={WRONG_SHAPE_MESSAGE} />
+            </Page>
+          }
+        />
       </Routes>
     </main>
   )
