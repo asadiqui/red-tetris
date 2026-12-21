@@ -1,6 +1,6 @@
 # Red Tetris Client/Server Protocol
 
-**Status: frozen. Reviewed and agreed by both teammates on 2026-12-08.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
+**Status: frozen base contract. A five-member room-capacity amendment is proposed in a separate PR and remains pending joint review.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
 
 ## 1. Source requirements and scope
 
@@ -37,6 +37,7 @@ The proposed server room phases are `waiting`, `running`, and `over`.
 - The first connected player becomes host. When a host leaves, the earliest-joined remaining connected player becomes host; notify the room. If no players remain, delete the room and its in-memory state.
 - A solo room may start. A host can start only from `waiting`; `game:start` changes the phase to `running` and creates a new `roundId`.
 - Reject joins while the phase is `running` with `ROOM_LOCKED`. A completed `over` room accepts joins for its next round. A host's `game:restart` from `over` immediately creates a new `roundId`, resets round-scoped state and starts a new round with all currently connected room members.
+- A room accepts at most five connected members in `waiting` or `over`. A sixth join is rejected with `ROOM_FULL` and does not change membership or emit a join event. A leave or disconnect frees a slot; an eliminated player who remains connected still occupies one. During `running`, `ROOM_LOCKED` takes precedence even if the room already has five members.
 - A disconnect removes the player. If the round is running, that player is treated as eliminated. Host migration is sent after membership changes. The running round ends when one active player remains; that player wins. If no active player remains, there is no winner.
 - A solo top-out ends the round with `winner: null` and reason `solo_top_out`. This is a proposed resolution of a behavior the PDF does not specify. A host disconnect does not stop the round if other active players remain.
 - `game:started` and `game:restarted` are sent to all room members. `game:over` is emitted once per round. Joiners admitted during `over` are part of the roster when the host restarts.
@@ -205,6 +206,7 @@ All command errors use the acknowledgement error envelope. At minimum implement 
 | `ALREADY_JOINED` | Socket already belongs to a room. |
 | `NOT_IN_ROOM` | Command requires a room membership. |
 | `ROOM_LOCKED` | Join attempted during a running round. |
+| `ROOM_FULL` | Join attempted in `waiting` or `over` when the room already has five connected members. |
 | `HOST_ONLY` | Non-host attempted a start/restart operation. |
 | `GAME_ALREADY_RUNNING` | Start attempted outside `waiting`. |
 | `GAME_NOT_OVER` | Restart attempted before `over`. |
@@ -229,9 +231,10 @@ These examples are normative for the proposed contract and should be implemented
 6. **Room isolation:** Alice in `red` publishes a spectrum or causes a penalty. Members of `blue` receive neither notification. In `red`, spectrum and penalty notifications go only to peers, never back to the sender.
 7. **Refresh during a running round:** Alice and Bob are playing in `duo`. Alice refreshes her tab. Bob receives `room:playerLeft` with reason `disconnect` and, as the last active player, `game:over` with Bob as winner and reason `last_player`. Alice's new socket sends `room:join` for `duo` and gets `ROOM_LOCKED` if a new round has started, or joins as a new player if the room is in `over` or `waiting`.
 8. **Penalty after top-out:** Alice tops out and Bob clears 2 lines before the server has processed Alice's `player:topOut`. If Alice's client receives `penalty:received`, it ignores it. Once the server has marked Alice eliminated it sends her no further penalties.
+9. **Room capacity:** Five players can join `red`; a sixth is rejected with `ROOM_FULL` and no `room:playerJoined` event is emitted. The sixth player can join `blue`. After one member leaves `red`, the sixth player can join it. If `red` is running, the rejection is `ROOM_LOCKED` even when five players are already members.
 
 ## 8. Agreed decisions
 
-The PDF and work split do not determine the following details. Both teammates reviewed and agreed them: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; batched index-based piece requests (no per-player cursor, no `requestId`, count of 1–16); spectrum sequence/value validation and publish timing; the 1–4 line-clear limit; no reconnect (a refresh during a running round eliminates the player); clients stopping on `game:over`; penalty handling after elimination; penalty rows applied at the next spawn; and client-reported line-clear/top-out authority.
+The PDF and work split do not determine the following details. Both teammates reviewed and agreed them: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; batched index-based piece requests (no per-player cursor, no `requestId`, count of 1–16); spectrum sequence/value validation and publish timing; the 1–4 line-clear limit; no reconnect (a refresh during a running round eliminates the player); clients stopping on `game:over`; penalty handling after elimination; penalty rows applied at the next spawn; and client-reported line-clear/top-out authority. The five-member room cap and `ROOM_FULL` behavior remain a proposed amendment pending review and agreement by both teammates.
 
 No application handlers are implemented by this document. Step 2 onward can implement against this contract. Any later change needs both teammates' agreement and an update to this document and both implementations.
