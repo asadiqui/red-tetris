@@ -1,9 +1,22 @@
 # Screens and routing
 
-`main.tsx` wraps `App` in React Router's `BrowserRouter`. `App` has two routes:
+`main.tsx` wraps `App` in React Router's `BrowserRouter`. `App` has three routes, each wrapped in `Page`, which puts `GameHeader` above the screen and passes it the route's room (or `null`):
 
+- `/` renders `LandingScreen`: two forms, Create game and Join game, each with its own name field. Both only build a room address with `roomPath` (`src/routing/roomPath.ts`) and navigate to it; the address stays the only way into a room. Create makes a 4-character code from an alphabet without 0/O or 1/I. Join takes the code as typed (trimmed, case kept). The fields use the same `validateRouteValue` as the address check, and also refuses `.` and `..`, which browsers drop from paths. The name of the last join (`session.lastPlayerName`, memory only) fills both name fields; after that they change independently.
 - `/:room/:playerName` renders `RoomRoute`, which validates the two params and then renders `RoomScreen`. `RoomScreen` creates the room connection, joins on mount and disposes on unmount. Its key is the room and name, so a different address gets a fresh connection.
-- `*` (any other path) renders `InvalidUrlScreen`.
+- `*` (any other path) renders `InvalidUrlScreen`, with a Go to home link.
+
+## Header
+
+`GameHeader` shows the logo on the left; its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
+
+| Where                 | Logo         | How to play (?)              | Leave                                                                                          |
+| --------------------- | ------------ | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| Landing, invalid page | links to `/` | shown                        | not shown                                                                                      |
+| Room, outside a round | links to `/` | shown                        | one click                                                                                      |
+| Room, in a round      | not a link   | hidden; an open panel closes | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
+
+Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 
 ## Address rules
 
@@ -34,7 +47,7 @@ Every rejection explains the problem and the expected `/<room>/<player_name>` sh
 | ------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | invalid | any (no join)     | `InvalidUrlScreen`                                                                                                                                                                                           |
 | valid   | `idle`, `joining` | `JoiningScreen`                                                                                                                                                                                              |
-| valid   | `waiting`         | `LobbyScreen`: members, Start for the host only                                                                                                                                                              |
+| valid   | `waiting`         | `LobbyScreen` (waiting room): share code with copy, player cards (You, Host), Start for the host only                                                                                                        |
 | valid   | `running`         | `PlayingScreen`: board, next piece, opponents; runs the game loop; "You are out" after top-out                                                                                                               |
 | valid   | `over`            | `GameOverScreen`: winner or "No winner", reason, final board and spectrums, Restart (host only). With no reason (joined after the round ended), it says the round ended before you joined and shows no board |
 | valid   | `locked`          | `GameInProgressScreen` (join refused with `ROOM_LOCKED`)                                                                                                                                                     |
@@ -45,8 +58,12 @@ Start and Restart call the connection's `RoomCommands`, and `PlayingScreen` gets
 
 ## Components
 
-- `Board`: 200 cells in a CSS Grid; the falling piece is merged onto a copy by `selectVisibleBoard`.
-- `NextPiece`: the first buffered piece in its spawn rotation, in a 4×4 grid; empty while nothing is buffered.
-- `Opponents`: every other member with ten Flexbox bars scaled to 20 rows, "(host)" and, during a round, "(out)". A `null` spectrum is already ten zeros in the store.
+- `Board`: 200 square cells in a CSS Grid inside a `CyberFrame`; the falling piece is merged onto a copy by `selectVisibleBoard`. Its width shrinks with the window height so all 20 rows fit. Piece and penalty cells use the bevelled `.cell-block` style from `index.css`.
+- `CyberFrame`: a panel with cut corners and a glowing red edge (`.cyber-frame` in `index.css`); `size="small"` cuts smaller corners. Used by the landing card, the board and the side panels.
+- `NextPiece`: the first buffered piece in its spawn rotation, in a 4×4 grid whose empty cells are transparent; empty while nothing is buffered.
+- `CopyButton`: copies text; says Copied or Copy failed (no clipboard API on plain http, or a refused write) for 1.5 s and announces it in a polite live region.
+- `HowToPlay`: modal with controls (`controls.ts`, each checked against `game/keys.ts`), rules and invites. Escape, the backdrop or Close closes it; focus returns to the opener.
+- `AnimatedBackground`: decorative CSS 3D scene; still when the player prefers reduced motion.
+- `Opponents`: every other member with a CSS avatar, a status dot (green while playing, grey when out) and ten Flexbox bars scaled to 20 rows, "(host)" and, during a round, "(out)". A `null` spectrum is already ten zeros in the store.
 
-No `<table>`, `<canvas>` or SVG; tests check each screen.
+No `<table>`, `<canvas>` or SVG; tests check each screen. Shared panel, button and input classes live in `src/theme/ui.ts`.

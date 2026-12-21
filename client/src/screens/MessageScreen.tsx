@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { Overlay } from '../components/Overlay'
+import { PANEL, PANEL_TITLE } from '../theme/ui'
 
 type MessageScreenProps = {
   readonly title: string
@@ -7,9 +9,13 @@ type MessageScreenProps = {
 
 export function MessageScreen({ title, children }: MessageScreenProps) {
   return (
-    <section className="flex max-w-md flex-col items-center gap-2 text-center">
-      <h2 className="text-crt-accent">{title}</h2>
-      {children}
-    </section>
+    <Overlay>
+      <section
+        className={`${PANEL} flex w-full max-w-md flex-col items-center gap-3 p-6 text-center font-sans text-neutral-300`}
+      >
+        <h2 className={PANEL_TITLE}>{title}</h2>
+        {children}
+      </section>
+    </Overlay>
   )
 }

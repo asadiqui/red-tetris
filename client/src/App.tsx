@@ -5,6 +5,7 @@ import { GameHeader } from './components/GameHeader'
 import type { ConnectRoom } from './game/roomCommands'
 import { ROUTE_USAGE, validateRouteParams } from './routing/validateRoute'
 import { InvalidUrlScreen } from './screens/InvalidUrlScreen'
+import { LandingScreen } from './screens/LandingScreen'
 import { RoomScreen } from './screens/RoomScreen'
 
 type AppProps = {
@@ -17,7 +18,9 @@ function Page({ room, children }: { readonly room: string | null; readonly child
   return (
     <>
       <GameHeader room={room} />
-      <div className="flex w-full flex-col items-center gap-4 p-4">{children}</div>
+      <div className="flex w-full flex-1 flex-col items-center justify-center gap-4 p-4">
+        {children}
+      </div>
     </>
   )
 }
@@ -48,6 +51,14 @@ function App({ connectRoom }: AppProps) {
     <main className="main-game isolate flex min-h-screen flex-col items-center">
       <AnimatedBackground />
       <Routes>
+        <RouterRoute
+          path="/"
+          element={
+            <Page room={null}>
+              <LandingScreen />
+            </Page>
+          }
+        />
         <RouterRoute path="/:room/:playerName" element={<RoomRoute connectRoom={connectRoom} />} />
         <RouterRoute
           path="*"

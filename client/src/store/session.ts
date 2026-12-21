@@ -39,6 +39,7 @@ export type SessionState = {
   readonly winner: PlayerSummary | null
   readonly gameOverReason: GameOverReason | null
   readonly lastError: ClientError | null
+  readonly lastPlayerName: string | null
 }
 
 export const ZERO_SPECTRUM: Spectrum = Object.freeze([0, 0, 0, 0, 0, 0, 0, 0, 0, 0] as const)
@@ -53,6 +54,7 @@ export const initialSessionState: SessionState = {
   winner: null,
   gameOverReason: null,
   lastError: null,
+  lastPlayerName: null,
 }
 
 const toSessionPlayer = (player: Player | RoomPlayer): SessionPlayer => ({
@@ -83,7 +85,13 @@ export const sessionReducer = (
     return { ...state, connection: 'disconnected', phase: 'disconnected' }
   }
   if (joinRequested.match(action)) {
-    return { ...state, phase: 'joining', room: action.payload.room, lastError: null }
+    return {
+      ...state,
+      phase: 'joining',
+      room: action.payload.room,
+      lastError: null,
+      lastPlayerName: action.payload.playerName,
+    }
   }
   if (joinSucceeded.match(action)) {
     const data = action.payload

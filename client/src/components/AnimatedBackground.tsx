@@ -1,18 +1,6 @@
 import type { CSSProperties } from 'react'
-import { FLOATING_PIECES, type Cell, type FloatingPiece } from './floatingPieces'
-
-const FACES = ['front', 'back', 'left', 'right', 'top', 'bottom'] as const
-
-function Cube({ cell }: { readonly cell: Cell }) {
-  const style = { '--x': cell[0], '--y': cell[1] } as CSSProperties
-  return (
-    <div className="bg3d-cube" style={style}>
-      {FACES.map((face) => (
-        <div key={face} className={`bg3d-face bg3d-face-${face}`} />
-      ))}
-    </div>
-  )
-}
+import { Cube } from './Cube'
+import { FLOATING_PIECES, type FloatingPiece } from './floatingPieces'
 
 function Piece({ piece }: { readonly piece: FloatingPiece }) {
   const style = {

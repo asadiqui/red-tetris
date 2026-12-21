@@ -1,4 +1,4 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -48,6 +48,62 @@ describe('App routing', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Red Tetris' })).toBeInTheDocument()
   })
 
+  it('shows the landing page at the root path and does not join', () => {
+    const { connect } = fakeConnect()
+    renderAt('/', connect)
+    expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Invalid address' })).not.toBeInTheDocument()
+    expect(connect).not.toHaveBeenCalled()
+  })
+
+  it('creates a room from the landing page, leaves it, and offers the same name again', async () => {
+    const offline = createOfflineRoom(createLocalPieceSource(alwaysPick('O')))
+    const { store } = renderAt('/', offline)
+
+    const createForm = () => screen.getByRole('form', { name: 'Create game' })
+    await userEvent.type(within(createForm()).getByLabelText('Your name'), 'Alice')
+    await userEvent.click(screen.getByRole('button', { name: 'Create game' }))
+    expect(await screen.findByRole('heading', { name: 'Waiting room' })).toBeInTheDocument()
+    const code = store.getState().session.room
+    expect(code).toMatch(/^[A-Z2-9]{4}$/)
+    expect(screen.getByTestId('share-code')).toHaveTextContent(code!)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
+    expect(within(createForm()).getByLabelText('Your name')).toHaveValue('Alice')
+    expect(
+      within(screen.getByRole('form', { name: 'Join game' })).getByLabelText('Your name'),
+    ).toHaveValue('Alice')
+  })
+
+  it('leaving the room closes its connection', async () => {
+    const { connect, connection } = fakeConnect()
+    renderAt('/red/alice', connect, inPhase('waiting'))
+    await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+    expect(connection.dispose).toHaveBeenCalledOnce()
+    expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
+  })
+
+  it('the header logo goes home from the waiting room and closes the connection', async () => {
+    const { connect, connection } = fakeConnect()
+    renderAt('/red/alice', connect, inPhase('waiting'))
+    await userEvent.click(screen.getByRole('link', { name: 'Red Tetris home' }))
+    expect(connection.dispose).toHaveBeenCalledOnce()
+    expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
+  })
+
+  it('opens How to Play from the header on the landing page', async () => {
+    renderAt('/', fakeConnect().connect)
+    await userEvent.click(screen.getByRole('button', { name: 'How to play' }))
+    expect(screen.getByRole('dialog', { name: 'How to play' })).toBeInTheDocument()
+  })
+
+  it('the invalid address page links back home', async () => {
+    renderAt('/red', fakeConnect().connect)
+    await userEvent.click(screen.getByRole('link', { name: 'Go to home' }))
+    expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
+  })
+
   it.each(['/', '/red/alice'])('draws the animated background on %s', (path) => {
     renderAt(path, fakeConnect().connect)
     expect(screen.getByTestId('animated-background')).toBeInTheDocument()
@@ -68,7 +124,6 @@ describe('App routing', () => {
   })
 
   it.each([
-    ['the root path', '/', 'exactly two parts'],
     ['a room only', '/red', 'exactly two parts'],
     ['three segments', '/red/alice/extra', 'exactly two parts'],
     ['an empty room segment', '//alice', 'exactly two parts'],
@@ -112,7 +167,7 @@ describe('App screens', () => {
   it.each([
     ['idle', 'Joining'],
     ['joining', 'Joining'],
-    ['waiting', 'Room red'],
+    ['waiting', 'Waiting room'],
     ['running', null],
     ['over', 'Game over'],
     ['locked', 'Game in progress'],
@@ -142,7 +197,8 @@ describe('App screens', () => {
       '/solo/Alice',
       createOfflineRoom(createLocalPieceSource(alwaysPick('O'))),
     )
-    expect(screen.getByRole('heading', { name: 'Room solo' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Waiting room' })).toBeInTheDocument()
+    expect(screen.getByTestId('share-code')).toHaveTextContent('solo')
     await userEvent.click(screen.getByRole('button', { name: 'Start' }))
     await act(async () => {})
     expect(store.getState().session.phase).toBe('running')
