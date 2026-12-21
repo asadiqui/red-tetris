@@ -19,26 +19,28 @@ export function NextPiece({ type }: NextPieceProps) {
   const label = type === null ? 'Next piece: not received yet' : `Next piece: ${type}`
 
   return (
-    <section className="flex flex-col items-center gap-1">
-      <h2 className="text-xs text-crt-accent">Next</h2>
-      <div
-        data-testid="next-piece"
-        role="img"
-        aria-label={label}
-        className="grid w-20 grid-cols-4 gap-px border border-crt-line bg-crt-bg p-1"
-      >
-        {FRAME_INDICES.map((index) => {
-          const cell: Cell = type !== null && filled.has(index) ? type : 'empty'
-          return (
-            <div
-              key={index}
-              data-cell={cell}
-              className={`aspect-square flex items-center justify-center text-[0.5rem] leading-none ${CELL_STYLE[cell].className}`}
-            >
-              {CELL_STYLE[cell].glyph}
-            </div>
-          )
-        })}
+    <section className="flex flex-col items-center gap-3">
+      <h2 className="font-display text-xl font-bold text-neutral-100">Next</h2>
+      <div className="flex w-full justify-center rounded-lg border border-neutral-800 bg-black/50 p-3">
+        <div
+          data-testid="next-piece"
+          role="img"
+          aria-label={label}
+          className="grid w-24 grid-cols-4 gap-0.5"
+        >
+          {FRAME_INDICES.map((index) => {
+            const cell: Cell = type !== null && filled.has(index) ? type : 'empty'
+            return (
+              <div
+                key={index}
+                data-cell={cell}
+                className={`flex aspect-square items-center justify-center text-[0.5rem] leading-none ${cell === 'empty' ? '' : CELL_STYLE[cell].className}`}
+              >
+                {cell !== 'empty' && <span className="opacity-60">{CELL_STYLE[cell].glyph}</span>}
+              </div>
+            )
+          })}
+        </div>
       </div>
     </section>
   )

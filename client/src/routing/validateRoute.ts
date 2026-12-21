@@ -12,7 +12,7 @@ export type Route = {
 export type RouteResult =
   { readonly ok: true; readonly route: Route } | { readonly ok: false; readonly message: string }
 
-type ValueResult =
+export type ValueResult =
   { readonly ok: true; readonly value: string } | { readonly ok: false; readonly message: string }
 
 const isControlCharacter = (character: string): boolean => {
@@ -20,7 +20,7 @@ const isControlCharacter = (character: string): boolean => {
   return code <= 0x1f || code === 0x7f
 }
 
-const validateValue = (raw: string | undefined, label: string): ValueResult => {
+export const validateRouteValue = (raw: string | undefined, label: string): ValueResult => {
   const value = (raw ?? '').trim()
   if (value.length === 0) return { ok: false, message: `The ${label} is empty.` }
   if (value.length > MAX_ROUTE_VALUE_LENGTH) {
@@ -39,9 +39,9 @@ export const validateRouteParams = (
   room: string | undefined,
   playerName: string | undefined,
 ): RouteResult => {
-  const roomResult = validateValue(room, 'room name')
+  const roomResult = validateRouteValue(room, 'room name')
   if (!roomResult.ok) return { ok: false, message: `${roomResult.message} ${ROUTE_USAGE}` }
-  const nameResult = validateValue(playerName, 'player name')
+  const nameResult = validateRouteValue(playerName, 'player name')
   if (!nameResult.ok) return { ok: false, message: `${nameResult.message} ${ROUTE_USAGE}` }
   return { ok: true, route: { room: roomResult.value, playerName: nameResult.value } }
 }

@@ -1,6 +1,15 @@
 @import 'tailwindcss';
 
+@import '@fontsource-variable/exo-2/wght-italic.css';
+@import '@fontsource/chakra-petch/400.css';
+@import '@fontsource/chakra-petch/500.css';
+@import '@fontsource/chakra-petch/600.css';
+@import '@fontsource/chakra-petch/700.css';
+
 @theme {
+  --font-display: 'Exo 2 Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Chakra Petch', ui-sans-serif, system-ui, sans-serif;
+
   --color-crt-bg: #0b0b0b;
   --color-crt-empty: #121212;
   --color-crt-line: #8a1c14;
@@ -22,7 +31,12 @@ body {
   margin: 0;
   background: var(--color-crt-bg);
   color: var(--color-crt-text);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: var(--color-crt-accent);
+  color: #fff;
 }
 
 .main-game {
@@ -187,5 +201,207 @@ body {
   }
   .bg3d-spin {
     transform: rotateX(-25deg) rotateY(35deg);
+  }
+}
+
+.cyber-frame {
+  --cut: 22px;
+  --chamfer: polygon(
+    var(--cut) 0,
+    calc(100% - var(--cut)) 0,
+    100% var(--cut),
+    100% calc(100% - var(--cut)),
+    calc(100% - var(--cut)) 100%,
+    var(--cut) 100%,
+    0 calc(100% - var(--cut)),
+    0 var(--cut)
+  );
+  filter: drop-shadow(0 0 16px rgb(255 77 61 / 0.35));
+}
+
+.cyber-frame-sm {
+  --cut: 14px;
+}
+
+.cyber-frame-border {
+  clip-path: var(--chamfer);
+  padding: 1.5px;
+  background: linear-gradient(135deg, #ff4d3d, #8a1c14 30%, #2a0b08 50%, #8a1c14 70%, #ff4d3d);
+}
+
+.cyber-frame-inner {
+  clip-path: var(--chamfer);
+  background: linear-gradient(180deg, rgb(22 22 26 / 0.97), rgb(8 8 10 / 0.97));
+}
+
+.cell-block {
+  border-radius: 2px;
+  background-image: linear-gradient(
+    135deg,
+    rgb(255 255 255 / 0.3),
+    rgb(255 255 255 / 0) 45%,
+    rgb(0 0 0 / 0.28)
+  );
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.4),
+    inset -1px -1px 0 rgb(0 0 0 / 0.45),
+    0 0 6px rgb(255 77 61 / 0.35);
+}
+
+.cell-block-dim {
+  box-shadow:
+    inset 1px 1px 0 rgb(255 255 255 / 0.12),
+    inset -1px -1px 0 rgb(0 0 0 / 0.5);
+}
+
+.cube-stack {
+  perspective: 600px;
+  pointer-events: none;
+}
+
+.cube-stack-tilt {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: rotateX(-24deg) rotateY(-38deg);
+}
+
+.cube-stack .bg3d-face {
+  opacity: 0.85;
+  background: color-mix(in srgb, var(--c) 38%, transparent);
+  box-shadow: inset 0 0 8px color-mix(in srgb, var(--c) 45%, transparent);
+}
+
+.icon-user {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+}
+.icon-user::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: currentColor;
+}
+.icon-user::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  bottom: 0;
+  width: 14px;
+  height: 7px;
+  border-radius: 7px 7px 2px 2px;
+  background: currentColor;
+}
+
+.icon-link {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  transform: rotate(-45deg);
+}
+.icon-link::before,
+.icon-link::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  width: 13px;
+  height: 10px;
+  border: 2.5px solid currentColor;
+  border-radius: 9999px;
+}
+.icon-link::before {
+  left: 0;
+}
+.icon-link::after {
+  right: 0;
+}
+
+.icon-play {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-top: 6px solid transparent;
+  border-bottom: 6px solid transparent;
+  border-left: 10px solid currentColor;
+}
+
+/* Overlay entrance (components/Overlay.tsx). */
+.overlay-backdrop {
+  animation: overlay-fade 180ms ease-out;
+}
+.overlay-card {
+  animation: overlay-rise 220ms ease-out;
+}
+@keyframes overlay-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes overlay-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .overlay-backdrop,
+  .overlay-card {
+    animation: none;
+  }
+}
+
+/* Header logo: a band of light sweeps across the blocks on hover or keyboard focus.
+   The mask limits the light to the T shape (top middle cell, full bottom row). */
+.logo-shine {
+  position: relative;
+  display: block;
+}
+
+.logo-shine::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgb(255 255 255 / 0.85) 50%,
+    transparent 62%
+  );
+  background-size: 250% 100%;
+  background-position: 100% 0;
+  background-repeat: no-repeat;
+  opacity: 0;
+  mask:
+    linear-gradient(#000, #000) center top / 34% 50% no-repeat,
+    linear-gradient(#000, #000) center bottom / 100% 50% no-repeat;
+}
+
+.logo-link:hover .logo-shine::after,
+.logo-link:focus-visible .logo-shine::after {
+  animation: logo-shine 750ms ease-out;
+}
+
+@keyframes logo-shine {
+  0% {
+    opacity: 1;
+    background-position: 100% 0;
+  }
+  100% {
+    opacity: 1;
+    background-position: 0% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-link:hover .logo-shine::after,
+  .logo-link:focus-visible .logo-shine::after {
+    animation: none;
   }
 }

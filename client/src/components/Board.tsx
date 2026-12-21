@@ -1,5 +1,6 @@
 import type { BoardGrid } from '../engine/types'
 import { CELL_STYLE } from '../theme/pieceStyle'
+import { CyberFrame } from './CyberFrame'
 
 type BoardProps = {
   readonly board: BoardGrid
@@ -7,23 +8,27 @@ type BoardProps = {
 
 export function Board({ board }: BoardProps) {
   return (
-    <div
-      data-testid="board"
-      role="img"
-      aria-label="Game board"
-      className="grid w-[min(100%,20rem)] grid-cols-10 gap-px border border-crt-line bg-crt-bg p-1"
-    >
-      {board.flatMap((row, y) =>
-        row.map((cell, x) => (
-          <div
-            key={`${y}-${x}`}
-            data-cell={cell}
-            className={`aspect-4/3 select-none text-center font-mono text-xs leading-none flex items-center justify-center ${CELL_STYLE[cell].className}`}
-          >
-            {CELL_STYLE[cell].glyph}
-          </div>
-        )),
-      )}
-    </div>
+    <CyberFrame innerClassName="p-3 sm:p-4">
+      <div
+        data-testid="board"
+        role="img"
+        aria-label="Game board"
+        className="grid w-[min(80vw,20rem,calc((100dvh_-_11rem)/2))] grid-cols-10 gap-px border border-neutral-800 bg-neutral-800/70"
+      >
+        {board.flatMap((row, y) =>
+          row.map((cell, x) => (
+            <div
+              key={`${y}-${x}`}
+              data-cell={cell}
+              className={`flex aspect-square select-none items-center justify-center font-mono text-[0.55rem] leading-none ${CELL_STYLE[cell].className}`}
+            >
+              {CELL_STYLE[cell].glyph !== '' && (
+                <span className="opacity-60">{CELL_STYLE[cell].glyph}</span>
+              )}
+            </div>
+          )),
+        )}
+      </div>
+    </CyberFrame>
   )
 }

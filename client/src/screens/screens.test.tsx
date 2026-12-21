@@ -1,5 +1,6 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { BOARD_HEIGHT, BOARD_WIDTH } from '../engine/constants'
 import { createLocalPieceSource } from '../game/pieceSource'
@@ -22,9 +23,22 @@ const commands = (): RoomCommands => ({ start: vi.fn(), restart: vi.fn() })
 
 describe('InvalidUrlScreen', () => {
   it('shows the parse message as an alert', () => {
-    render(<InvalidUrlScreen message="The room name is empty." />)
+    render(
+      <MemoryRouter>
+        <InvalidUrlScreen message="The room name is empty." />
+      </MemoryRouter>,
+    )
     expect(screen.getByRole('heading', { name: 'Invalid address' })).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveTextContent('The room name is empty.')
+  })
+
+  it('links back to the landing page', () => {
+    render(
+      <MemoryRouter>
+        <InvalidUrlScreen message="The room name is empty." />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'Go to home' })).toHaveAttribute('href', '/')
   })
 })
 
@@ -56,6 +70,21 @@ describe('ErrorScreen', () => {
 })
 
 describe('LobbyScreen', () => {
+  it('highlights only your card, even when you are not first or host', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: {
+        phase: 'waiting',
+        room: 'red',
+        playerId: 'me',
+        players: [bob({ host: true }), me()],
+      },
+    })
+    const cards = within(screen.getByRole('list', { name: 'Players' })).getAllByRole('listitem')
+    expect(cards[0]).not.toHaveAttribute('aria-current')
+    expect(cards[1]).toHaveAttribute('aria-current', 'true')
+    expect(within(cards[1]).getByText('You')).toBeInTheDocument()
+  })
+
   it('lists members, marks you and the host, and lets the host start', async () => {
     const room = commands()
     renderWithStore(<LobbyScreen commands={room} />, {
@@ -66,8 +95,14 @@ describe('LobbyScreen', () => {
         players: [me({ host: true }), bob()],
       },
     })
-    expect(screen.getByRole('heading', { name: 'Room red' })).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'Players' })).toHaveTextContent('Alice (you) (host)Bob')
+    expect(screen.getByRole('heading', { name: 'Waiting room' })).toBeInTheDocument()
+    expect(screen.getByTestId('share-code')).toHaveTextContent('red')
+    expect(screen.getByRole('button', { name: 'Copy room code red' })).toBeInTheDocument()
+    const cards = within(screen.getByRole('list', { name: 'Players' })).getAllByRole('listitem')
+    expect(cards.map((card) => card.textContent)).toEqual(['AliceYouHost', 'Bob'])
+    expect(cards[0]).toHaveAttribute('aria-current', 'true')
+    expect(cards[1]).not.toHaveAttribute('aria-current')
+    expect(screen.getByRole('heading', { name: 'Players (2)' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Start' }))
     expect(room.start).toHaveBeenCalledOnce()
     expect(room.restart).not.toHaveBeenCalled()
@@ -84,6 +119,46 @@ describe('LobbyScreen', () => {
     })
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for the host to start')
+  })
+
+  it('lets a host start alone, since solo play is allowed', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { phase: 'waiting', room: 'solo', playerId: 'me', players: [me({ host: true })] },
+    })
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Players (1)' })).toBeInTheDocument()
+  })
+
+  it('keeps the full name of a long player name in a tooltip', () => {
+    const longName = 'n'.repeat(64)
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { phase: 'waiting', room: 'red', playerId: 'me', players: [member('me', longName)] },
+    })
+    expect(screen.getByText(longName)).toHaveAttribute('title', longName)
+  })
+
+  it('cycles card colours when there are more players than colours', () => {
+    const players = Array.from({ length: 9 }, (_, index) => member(`p${index}`, `P${index}`))
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { phase: 'waiting', room: 'red', playerId: 'p0', players },
+    })
+    expect(
+      within(screen.getByRole('list', { name: 'Players' })).getAllByRole('listitem'),
+    ).toHaveLength(9)
+  })
+})
+
+describe('message cards', () => {
+  it.each([
+    ['joining', () => <JoiningScreen route={route} />],
+    ['game in progress', () => <GameInProgressScreen route={route} />],
+    ['could not join', () => <ErrorScreen error={null} />],
+    ['connection lost', () => <DisconnectedScreen />],
+  ])('shows the %s card in an overlay', (_label, card) => {
+    render(card())
+    expect(screen.getByTestId('overlay')).toContainElement(
+      screen.getByRole('heading', { level: 2 }),
+    )
   })
 })
 
@@ -212,6 +287,23 @@ describe('GameOverScreen', () => {
     expect(status).toHaveTextContent('Game over')
     expect(status).toHaveTextContent(winnerLine)
     expect(status).toHaveTextContent(reasonLine)
+  })
+
+  it('shows the result, Restart and errors in an overlay above the final board', () => {
+    renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({
+        winner: null,
+        gameOverReason: 'solo_top_out',
+        players: [me({ host: true })],
+        lastError: { code: 'HOST_ONLY', message: 'Only the host can restart.' },
+      }),
+    )
+    const overlay = screen.getByTestId('overlay')
+    expect(overlay).toContainElement(screen.getByRole('status'))
+    expect(overlay).toContainElement(screen.getByRole('button', { name: 'Restart' }))
+    expect(overlay).toContainElement(screen.getByRole('alert'))
+    expect(overlay).not.toContainElement(screen.getByTestId('board'))
   })
 
   it('says the result is unknown after joining a room whose round was over', () => {

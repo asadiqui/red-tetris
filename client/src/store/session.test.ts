@@ -67,6 +67,26 @@ describe('connection and joining', () => {
     )
     expect(state.phase).toBe('joining')
     expect(state.room).toBe('red')
+    expect(state.lastPlayerName).toBe('Alice')
+  })
+
+  it('starts with no remembered player name', () => {
+    expect(initialSessionState.lastPlayerName).toBeNull()
+  })
+
+  it('keeps the remembered name through a lost connection and a failed join', () => {
+    const lost = sessionReducer(joined(), connectionLost())
+    expect(lost.lastPlayerName).toBe('Alice')
+    const refused = sessionReducer(
+      joined(),
+      joinFailed({ code: 'ROOM_LOCKED', message: 'Round in progress' }),
+    )
+    expect(refused.lastPlayerName).toBe('Alice')
+  })
+
+  it('remembers the name of the latest join', () => {
+    const state = sessionReducer(joined(), joinRequested({ room: 'blue', playerName: 'Bob' }))
+    expect(state.lastPlayerName).toBe('Bob')
   })
 
   it('stores identity, phase and players from the join acknowledgement', () => {
