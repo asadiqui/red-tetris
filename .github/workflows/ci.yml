@@ -33,6 +33,11 @@ jobs:
       - name: Install
         run: npm ci
 
+      # Verify that the documented test command works immediately after install,
+      # before typecheck or build can create shared/dist as a side effect.
+      - name: Test after clean install
+        run: npm test
+
       # Builds shared/ first, then typechecks every package.
       - name: Typecheck
         run: npm run typecheck
