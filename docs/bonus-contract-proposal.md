@@ -38,7 +38,7 @@
 - Support `classic` and `increased_gravity`; `classic` is always the default and behaves exactly as the mandatory game does today.
 - The host selects the room mode with a host-only `room:setMode` command while the room is in `waiting` or `over`. The server acknowledges the selected mode and emits `room:modeChanged` to every room member. The current mode is included in `room:join` acknowledgement data so late lobby joiners see it. `game:start` and `game:restart` use the current room mode and include it in their acknowledgement and `game:started`/`game:restarted` notification. A newly created room defaults to `classic`; its setting remains while the room exists and disappears when the room is deleted.
 - `increased_gravity` means a 250 ms drop interval instead of the current 500 ms interval. Board rules, score awards, penalty timing, and win conditions remain unchanged.
-- Unknown mode values return `BAD_REQUEST` without changing room state or notifying peers. A non-host gets `HOST_ONLY`; setting a mode while a round is running gets `GAME_ALREADY_RUNNING`. Rejections do not change the current mode or notify peers.
+- Unknown mode values return `BAD_REQUEST` without changing room state or notifying peers. A non-host gets `HOST_ONLY`; setting a mode while a round is running gets `GAME_ALREADY_RUNNING`. Rejections do not change the current mode or notify peers. When these bonus decisions are added to the bonus-only protocol error table, describe `GAME_ALREADY_RUNNING` as covering both a start outside `waiting` and `room:setMode` during `running`.
 - B owns the selection UI and applying the interval. A owns payload validation and relaying the same mode to every round participant. A does not implement board or gravity mechanics.
 
 This makes the mode visible before the round starts, so players can see the host's choice in the lobby instead of learning about increased gravity only after gameplay begins.
@@ -83,7 +83,7 @@ interface LeaderboardResponse {
 }
 ```
 
-The accepted versions should be added to `shared/src/protocol.ts`, positive/negative fixtures, and `docs/protocol.md` in a bonus-only section. The score acknowledgement extension should preserve the existing `penaltyCount` field. Add explicit behavior for the response on idempotent line-clear retries when updating the shared types.
+The accepted versions should be added to `shared/src/protocol.ts`, positive/negative fixtures, and `docs/protocol.md` in a bonus-only section. The score acknowledgement extension preserves `penaltyCount`, adds `scoreAwarded` and `totalScore`, and replays those original values for an identical idempotent retry as defined above.
 
 ### Example fixtures
 
@@ -140,6 +140,7 @@ The earlier equal score ranks first. Two records may have the same `playerName`;
 ## Decisions recorded after review
 
 - Teammate B agreed to the 100/300/500/800 point table with no multipliers and to the unverified completed-run leaderboard under the existing trust model.
+- Teammate B agreed to the score acknowledgement retaining `penaltyCount` and adding `scoreAwarded` and `totalScore`, with `score:updated` sent to every room member. The leaderboard order is score descending, `completedAt` ascending, `roundId` ascending, then `playerId` ascending; `limit` is 1–50, default 10.
 - Teammate B agreed to `increased_gravity` at 250 ms as the only first bonus mode, with `classic` as default.
 - Teammate B agreed to local JSON persistence with no authentication or multi-process guarantees. It survives a process restart only when the configured file remains on the same durable filesystem. It will not survive replacement by a fresh ephemeral container unless deployment mounts persistent storage at the configured path; this project does not assume such a volume exists.
 - `/leaderboard.json` and lobby-visible host mode selection are the updated proposal choices. Their exact shared types and fixtures still need both teammates' approval before implementation.
