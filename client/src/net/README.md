@@ -38,3 +38,20 @@ Connects a room screen to the game server over Socket.IO, following `docs/protoc
 | `join()` again after `dispose()` (React StrictMode)                             | A fresh socket and a fresh join; the old socket's late acknowledgements are dropped                                                                                                                                                                                                                                          |
 
 Event IDs are `clear-<n>` and `topout-<n>`, counting from 1 per room connection, so they never repeat within a round (section 5.5).
+
+## Tested against the real server
+
+`serverIntegration.test.ts` starts the real game server in-process (`createGameServer` from `server/src`, on a free port, with a fixed piece order) and drives real clients through it: `createSocketRoom` over real Socket.IO connections, the store and reducers, and `createGameController` (the game loop without its timer). Each test is one fixture from `docs/protocol.md` section 7:
+
+| Fixture                  | What the clients check                                                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Solo                  | Host on join; Start; pieces from index 0; top-out; `over` with no winner and `solo_top_out`                                                                            |
+| 2. Same pieces           | Same round ID; the same descriptors whoever asks first, for `0..1` and for `1` alone; the same falling piece and queue in both games                                   |
+| 3. Penalties             | Opponent sees the spectrum after each lock; a 2-line clear queues 1 row for the opponent and 0 for the clearer; it arrives at the next spawn as a bottom `penalty` row |
+| 4. Host leaves           | The next player becomes host; the round keeps running for the others                                                                                                   |
+| 5. Late join             | `ROOM_LOCKED` puts the session in `locked`; the same player can join another room                                                                                      |
+| 6. Isolation             | Another room's players get no spectrum or penalty; the sender never gets its own spectrum or penalty back                                                              |
+| 7. Refresh               | The remaining player wins with `last_player`; the new tab joins a room in `over`, and a tab after the restart gets `ROOM_LOCKED`                                       |
+| 8. Penalty after top-out | After a top-out, a 2-line clear by another player reaches only the active player                                                                                       |
+
+The test has its own `tsconfig.integration.json` (Node types; the server's TypeScript is not erasable-only) and is excluded from `tsconfig.app.json`. It imports server code only in this test; the client app never does. The 1-line clear (no penalty) and the race where a penalty arrives before the server has handled the top-out are covered by the server's integration test and by `play.test.ts`.
