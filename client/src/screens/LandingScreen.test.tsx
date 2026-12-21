@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useParams } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -175,6 +175,26 @@ describe('LandingScreen', () => {
     renderLanding()
     await userEvent.type(createName(), 'Alice{Enter}')
     expect(screen.getByTestId('probe')).toHaveTextContent('7F3Q|Alice')
+  })
+
+  // A disabled submit button stops the browser, but the forms check again on submit.
+  it('does not create when its form is submitted with an invalid name', () => {
+    const makeRoomCode = vi.fn(() => '7F3Q')
+    renderLanding(null, makeRoomCode)
+    fireEvent.submit(createForm())
+    expect(makeRoomCode).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('probe')).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ['an invalid name', '', '7F3Q'],
+    ['an invalid code', 'Bob', ''],
+  ])('does not join when its form is submitted with %s', async (_label, name, code) => {
+    renderLanding()
+    if (name !== '') await userEvent.type(joinName(), name)
+    if (code !== '') await userEvent.type(codeField(), code)
+    fireEvent.submit(joinForm())
+    expect(screen.queryByTestId('probe')).not.toBeInTheDocument()
   })
 
   it('does not create on Enter while the Create name is invalid', async () => {
