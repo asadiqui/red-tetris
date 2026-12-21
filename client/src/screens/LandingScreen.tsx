@@ -33,7 +33,6 @@ const STAIRS: readonly Cell[] = [
 
 type FieldProps = {
   readonly label: string
-  readonly showLabel: boolean
   readonly prefix: ReactNode
   readonly value: string
   readonly onChange: (value: string) => void
@@ -42,29 +41,14 @@ type FieldProps = {
   readonly placeholder: string
 }
 
-function Field({
-  label,
-  showLabel,
-  prefix,
-  value,
-  onChange,
-  error,
-  hint,
-  placeholder,
-}: FieldProps) {
+function Field({ label, prefix, value, onChange, error, hint, placeholder }: FieldProps) {
   const id = useId()
   const messageId = `${id}-message`
   const message = error ?? hint
   return (
     <div className="flex flex-col gap-2">
-      <label
-        htmlFor={id}
-        className={
-          showLabel
-            ? 'font-sans text-sm font-bold uppercase tracking-wider text-neutral-300'
-            : 'sr-only'
-        }
-      >
+      {/* Each field sits in a card that says what it is for; the icon or # prefix and the placeholder show it on screen. */}
+      <label htmlFor={id} className="sr-only">
         {label}
       </label>
       <div
@@ -198,7 +182,6 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
               <div className="relative z-10">
                 <Field
                   label="Your name"
-                  showLabel={false}
                   prefix={<span className="icon-user" />}
                   value={createName.value}
                   onChange={createName.change}
@@ -231,7 +214,6 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
               <div className="relative z-10 mt-auto flex flex-col gap-3">
                 <Field
                   label="Your name"
-                  showLabel={false}
                   prefix={<span className="icon-user" />}
                   value={joinName.value}
                   onChange={joinName.change}
@@ -240,7 +222,6 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
                 />
                 <Field
                   label="Room code"
-                  showLabel={false}
                   prefix="#"
                   value={code.value}
                   onChange={code.change}

@@ -1,0 +1,13 @@
+{
+  // The client-against-server test imports the server's createGameServer, so it is
+  // checked here with Node types and without erasableSyntaxOnly (the server uses
+  // parameter properties). Everything else in src stays under tsconfig.app.json.
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.integration.tsbuildinfo",
+    "types": ["node"],
+    "erasableSyntaxOnly": false
+  },
+  "include": ["src/net/serverIntegration.test.ts"],
+  "exclude": []
+}
