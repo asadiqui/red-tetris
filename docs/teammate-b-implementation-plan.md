@@ -226,3 +226,15 @@ Added `client/src/net/serverIntegration.test.ts`: the real client against the re
 To check the tests can fail, four expectations were broken on purpose (penalty count, ROOM_LOCKED, sender echo, penalty after top-out); each made its test fail. The file passed 8 runs in a row. On Node 26.14.0: `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage --workspace=client` (586 tests, after rebasing onto `main` with PR #34; 99.48% statements, 98.6% branches, 100% functions and lines), the server's 48 tests, `npm run coverage` (combined 97.18% statements, 95.92% branches, 98.78% functions, 98.22% lines) and `npm run build` passed.
 
 Manual pass against the dev server (Vite plus the game server on port 3004, Chromium, three tabs in one room): Alice started; after three hard drops Bob's screen showed Alice's column heights (`0, 0, 0, 4, 4, 4, 4, 0, 0, 0`) and Carol's as zeros; Alice reloaded mid-round and got the "Game in progress" screen; Bob's opponents list then showed only Carol and his round kept running.
+
+### Step 8 — 2026-12-21
+
+Ran the quality gate from a fresh `git worktree` of `401b030` (main plus PR #36): `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run build`, `npm test` and `npm run coverage` all passed. Walked every requirement in chapters IV, V and VII of the subject and recorded the method and result for each in `docs/peer-evaluation-checklist.md`.
+
+One violation found and fixed: the build shipped Vite's default `client/public/favicon.svg`, and the subject forbids SVG. It is replaced by `favicon.png` (the red T logo, 32×32), and `src/noSvgAssets.test.ts` now fails if an SVG file appears in `public/` or `src/`, or if `index.html` or `index.css` mentions SVG. Also: `client/.env.example` added (the ignored local `client/.env` only sets `VITE_SERVER_URL`); the landing page's unused `showLabel` option removed; tests added for submitting either landing form while it is invalid. The three client lines still uncovered are defensive and not required behavior; the checklist explains each.
+
+Secrets: no tracked or historical `.env`, key or credential files, and a history search for API keys, tokens and passwords found nothing. `npm audit --omit=dev` reported 0 vulnerabilities. Production smoke test (port 3010): `/` and `/red/alice` return the app, `/favicon.png` is served as `image/png`, and `/favicon.svg` is gone.
+
+Open item for both teammates: the server treats a path ending in a known asset extension as a file request, so `/red/bob.png` returns 404 although the client accepts the name `bob.png` (issue #37).
+
+On Node 26.14.0 after the changes: client 592 tests (99.74% statements, 99.3% branches, 100% functions and lines), server 48 tests, combined 97.33% statements, 96.28% branches, 98.78% functions, 98.22% lines.
