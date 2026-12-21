@@ -23,23 +23,25 @@
 
 - Store one result per player per completed round, keyed idempotently by `(roundId, playerId)`. Keep `playerName` as the displayed label. Duplicate names remain separate records.
 - Do not treat the URL player name or server-generated in-memory `playerId` as an authenticated account. The leaderboard is an unverified, casual high-score board; a player can impersonate a displayed name or submit plausible game events under the mandatory protocol's trust model.
-- Persist completed-round scores in one local JSON file, with the path configurable by `RED_TETRIS_SCORE_FILE` and a default under `server/data/`. Serialize writes in the single server process and replace the file atomically. Keep the data file ignored by Git. Do not add a database dependency or account system for this project-scale bonus.
+- Persist completed-round scores in one local JSON file, with the path configurable by `RED_TETRIS_SCORE_FILE` and a default under `server/data/`. Serialize writes in the single server process and replace the file atomically. Keep the data file ignored by Git. Do not add a database dependency or account system for this project-scale bonus. The file survives a process restart only when that path remains on the same durable filesystem; a fresh ephemeral container needs a mounted persistent volume if scores must survive container replacement.
 - Save a player's result once when the room emits `game:over`, including zero scores and results for players eliminated by top-out or disconnect. If persistence fails, keep the in-memory round result, log the failure, and do not claim that it was persisted; mandatory game-over behavior still completes.
 - Store completed runs, not a lifetime aggregate by name. This avoids pretending that an unauthenticated display name identifies one person across sessions.
 
 ### Leaderboard query
 
-- Add `GET /api/leaderboard?limit=10`; default to 10 entries and accept integer limits from 1 through 50. Return `{ "entries": [{ "playerName", "score", "completedAt", "mode" }] }` with HTTP 200, including `{ "entries": [] }` when empty.
+- Add `GET /leaderboard.json?limit=10`; default to 10 entries and accept integer limits from 1 through 50. This one-segment route cannot collide with valid game URLs, which have exactly two path segments. Return `{ "entries": [{ "playerName", "score", "completedAt", "mode" }] }` with HTTP 200, including `{ "entries": [] }` when empty.
 - Sort by score descending, then completion time ascending (earlier achievement wins a tie), then `roundId` ascending and `playerId` ascending for deterministic ordering. Return only the requested leading entries.
 - Invalid limits return HTTP 400 with a small JSON error body. Storage read/parse failures return HTTP 500 without exposing filesystem paths or internal exception text. This endpoint is public and contains only player-entered display names and public score values.
 
 ### Round modes
 
-- Support `classic` and `increased_gravity`; omit mode from start/restart to select `classic`. `classic` is always the default and behaves exactly as the mandatory game does today.
-- The host selects the mode in the `game:start` or `game:restart` payload. The server validates it and includes the selected `mode` in the matching acknowledgement and `game:started`/`game:restarted` notification. Selection is per round, so no room setting is retained after game over.
+- Support `classic` and `increased_gravity`; `classic` is always the default and behaves exactly as the mandatory game does today.
+- The host selects the room mode with a host-only `room:setMode` command while the room is in `waiting` or `over`. The server acknowledges the selected mode and emits `room:modeChanged` to every room member. The current mode is included in `room:join` acknowledgement data so late lobby joiners see it. `game:start` and `game:restart` use the current room mode and include it in their acknowledgement and `game:started`/`game:restarted` notification. A newly created room defaults to `classic`; its setting remains while the room exists and disappears when the room is deleted.
 - `increased_gravity` means a 250 ms drop interval instead of the current 500 ms interval. Board rules, score awards, penalty timing, and win conditions remain unchanged.
-- Unknown mode values return `BAD_REQUEST` without changing room state or notifying peers. Existing host and phase errors retain their existing meanings.
+- Unknown mode values return `BAD_REQUEST` without changing room state or notifying peers. A non-host gets `HOST_ONLY`; setting a mode while a round is running gets `GAME_ALREADY_RUNNING`. Rejections do not change the current mode or notify peers.
 - B owns the selection UI and applying the interval. A owns payload validation and relaying the same mode to every round participant. A does not implement board or gravity mechanics.
+
+This makes the mode visible before the round starts, so players can see the host's choice in the lobby instead of learning about increased gravity only after gameplay begins.
 
 ## Proposed bonus wire additions
 
@@ -48,9 +50,13 @@ These shapes are proposals only. Existing mandatory payloads remain valid withou
 ```ts
 type BonusMode = 'classic' | 'increased_gravity'
 
-interface BonusGameStartPayload {
+interface RoomSetModePayload {
   requestId: string
-  mode?: BonusMode
+  mode: BonusMode
+}
+
+interface RoomModeData {
+  mode: BonusMode
 }
 
 interface BonusGameRoundData {
@@ -101,13 +107,13 @@ Every room member, including the sender, receives:
 
 The same accepted event ID and identical request replay the acknowledgement above and do not produce another score change. A `count: 5` payload keeps the mandatory `{ "ok": false, "error": { "code": "INVALID_LINE_COUNT", "message": "..." } }` envelope; it leaves scores unchanged and emits no score event.
 
-A host may select a mode on round start:
+A host may select a mode in the lobby:
 
 ```json
-{ "requestId": "start-8", "mode": "increased_gravity" }
+{ "requestId": "mode-8", "mode": "increased_gravity" }
 ```
 
-The acknowledgement and `game:started` notification both include `{ "roundId": "round-8", "players": [ ... ], "mode": "increased_gravity" }`. Omitting `mode` returns `mode: "classic"`. An unknown mode returns a `BAD_REQUEST` acknowledgement and has no lifecycle side effect.
+The acknowledgement and room notification are `{ "ok": true, "data": { "mode": "increased_gravity" } }` and `{ "mode": "increased_gravity" }`. A subsequent `room:join` acknowledgement and `game:start` acknowledgement / `game:started` notification include the current mode. A new room starts in `classic`. An unknown mode returns a `BAD_REQUEST` acknowledgement and has no state or notification side effect.
 
 The leaderboard returns a bounded ordered list, for example:
 
@@ -127,15 +133,15 @@ The earlier equal score ranks first. Two records may have the same `playerName`;
 1. **Completed multiplayer round:** clear counts 1, 2, 3, and 4 award 100, 300, 500, and 800 respectively; the same events route mandatory penalties as before; each player receives the correct running score, and completed results persist.
 2. **Invalid clear and duplicate:** malformed/out-of-range counts change no score; repeating an accepted event ID leaves the score unchanged and replays its original result.
 3. **Two separate players with the same display name:** separate `(roundId, playerId)` records are written; both show the name as an unverified label.
-4. **Leaderboard:** empty store returns an empty list; equal scores sort by earlier completion then stable IDs; invalid limits reject; requested limits are bounded; storage read failure returns a generic server error.
-5. **Mode default and selection:** omitted mode starts `classic`; host-selected `increased_gravity` reaches every player in start/restart acknowledgement and notifications; unknown mode or non-host selection is rejected without a partial round transition.
+4. **Leaderboard:** `GET /leaderboard.json` with an empty store returns an empty list; equal scores sort by earlier completion then stable IDs; invalid limits reject; requested limits are bounded; storage read failure returns a generic server error; the one-segment route does not consume a valid game URL.
+5. **Mode default and selection:** new room starts `classic`; host-selected `increased_gravity` reaches existing room members through `room:modeChanged` and later joiners in `room:join`; start/restart acknowledgements and notifications carry the current mode; unknown mode, running-phase selection, or non-host selection is rejected without changing the selected mode or partially transitioning the round.
 6. **Mandatory compatibility:** with no mode selected and with scoring UI unused, mandatory room, piece, penalty, and game-over fixtures continue to behave unchanged.
 
-## Open points for teammate review
+## Decisions recorded after review
 
-- Does B agree to the proposed point table and to displaying an unverified completed-run leaderboard?
-- Does B agree that only `increased_gravity` is in the first bonus mode set, at exactly 250 ms, with `classic` as default?
-- Does B agree to the proposed score event/ack and HTTP leaderboard contract, including tie order and the 1–50 query limit?
-- Does B agree to local JSON persistence for a single-process school project, with no authentication or multi-process guarantees?
+- Teammate B agreed to the 100/300/500/800 point table with no multipliers and to the unverified completed-run leaderboard under the existing trust model.
+- Teammate B agreed to `increased_gravity` at 250 ms as the only first bonus mode, with `classic` as default.
+- Teammate B agreed to local JSON persistence with no authentication or multi-process guarantees. It survives a process restart only when the configured file remains on the same durable filesystem. It will not survive replacement by a fresh ephemeral container unless deployment mounts persistent storage at the configured path; this project does not assume such a volume exists.
+- `/leaderboard.json` and lobby-visible host mode selection are the updated proposal choices. Their exact shared types and fixtures still need both teammates' approval before implementation.
 
 Do not resolve these by changing the frozen mandatory protocol. Record any accepted alternative here and update all types, fixtures, and both implementation plans together.
