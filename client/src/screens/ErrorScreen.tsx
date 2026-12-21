@@ -6,14 +6,9 @@ type ErrorScreenProps = {
 }
 
 export function ErrorScreen({ error }: ErrorScreenProps) {
-  const message =
-    error?.code === 'ROOM_FULL'
-      ? 'This room is full (maximum 5 players). Try again after someone leaves.'
-      : (error?.message ?? 'The server refused to join this room.')
-
   return (
     <MessageScreen title="Could not join">
-      <p role="alert">{message}</p>
+      <p role="alert">{error?.message ?? 'The server refused to join this room.'}</p>
     </MessageScreen>
   )
 }

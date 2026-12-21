@@ -44,7 +44,6 @@ export type ErrorCode =
   | 'ALREADY_JOINED'
   | 'NOT_IN_ROOM'
   | 'ROOM_LOCKED'
-  | 'ROOM_FULL'
   | 'HOST_ONLY'
   | 'GAME_ALREADY_RUNNING'
   | 'GAME_NOT_OVER'

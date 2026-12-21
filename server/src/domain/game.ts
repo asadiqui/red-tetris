@@ -4,8 +4,6 @@ import { Piece } from './piece.js'
 import { Player } from './player.js'
 import { normalizeRoomValue, validateOpaqueId } from './validation.js'
 
-export const MAX_PLAYERS_PER_ROOM = 5
-
 export interface PlayerDeparture {
   player: Player
   hostChanged: boolean
@@ -69,9 +67,6 @@ export class Game {
     }
     if (this.#players.has(player.playerId)) {
       throw new DomainError('ALREADY_JOINED', 'Player is already a member of this room')
-    }
-    if (this.#players.size >= MAX_PLAYERS_PER_ROOM) {
-      throw new DomainError('ROOM_FULL', `Room is full (maximum ${MAX_PLAYERS_PER_ROOM} players)`)
     }
     this.#players.set(player.playerId, player)
     if (this.#host === null) this.#setHost(player)

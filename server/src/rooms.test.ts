@@ -207,24 +207,6 @@ describe('Socket.IO room membership', () => {
     expect(await join(socket, 'join', 'blue', 'Alice')).toMatchObject({ ok: false, error: { code: 'REQUEST_ID_REUSED' } })
   })
 
-  it('rejects a sixth room member, isolates the cap by room, and frees a slot after leave', async () => {
-    await setup()
-    const members = await Promise.all(Array.from({ length: 6 }, () => client()))
-    for (let index = 0; index < 5; index += 1) {
-      expect(await join(members[index], `cap-join-${index + 1}`, 'capped', `Player ${index + 1}`)).toMatchObject({ ok: true })
-    }
-
-    const sixthJoinEvent = expectNoEvent(members[0], 'room:playerJoined', 80)
-    expect(await join(members[5], 'cap-join-6', 'capped', 'Player 6'))
-      .toMatchObject({ ok: false, error: { code: 'ROOM_FULL' } })
-    expect(await sixthJoinEvent).toBe(true)
-
-    expect(await join(members[5], 'cap-other-room', 'uncapped', 'Player 6')).toMatchObject({ ok: true })
-    expect(await leave(members[5], 'cap-leave-other-room')).toMatchObject({ ok: true })
-    expect(await leave(members[2], 'cap-leave-slot')).toMatchObject({ ok: true })
-    expect(await join(members[5], 'cap-retry-after-leave', 'capped', 'Player 6')).toMatchObject({ ok: true })
-  })
-
   it('enforces host-only start and the waiting/running/over transition errors', async () => {
     await setup()
     const absent = await client()

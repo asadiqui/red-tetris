@@ -53,12 +53,6 @@ export const lateJoinAck = {
   error: { code: 'ROOM_LOCKED', message: 'A round is running in this room.' },
 } satisfies Ack<RoomJoinData>
 
-// Section 7 fixture 9: a sixth member is rejected without changing the room roster.
-export const fullRoomJoinAck = {
-  ok: false,
-  error: { code: 'ROOM_FULL', message: 'Room is full (maximum 5 players).' },
-} satisfies Ack<RoomJoinData>
-
 // Section 7 fixture 1: solo start, piece request, top-out, game over without a winner.
 export const soloStartAck = {
   ok: true,
