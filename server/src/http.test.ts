@@ -93,7 +93,7 @@ describe("HTTP client serving", () => {
     const baseUrl = await setup();
     for (const path of [
       "/assets/missing.js",
-      "/favicon.png",
+      "/favicon.ico",
       "/assets/app.js.map",
     ]) {
       const response = await fetch(`${baseUrl}${path}`);

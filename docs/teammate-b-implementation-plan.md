@@ -149,22 +149,22 @@ Complete each step and its acceptance checks before starting the next. For every
 
 ## Requirement traceability
 
-| Requirement | Official source | Client coverage |
-|---|---|---|
-| TypeScript allowed; latest JavaScript | PDF IV | Step 0 |
-| No `this` in client code | PDF IV | Step 0 lint rule, all steps |
-| Board and piece logic as pure functions | PDF IV | Steps 1–2 |
-| Modern framework; no table, canvas, SVG or jQuery; Grid or Flexbox | PDF IV, V.2 | Steps 0 and 5 |
-| 10×20 board, original tetrominoes and rotations | PDF V.1 | Steps 1–2 |
-| Left, Right, Up, Down and Space controls; lock one frame after touching | PDF V.1 | Steps 2 and 4 |
-| Spectrum of opponents; next-piece preview | PDF V.1 | Steps 2 and 5 |
-| n cleared lines send n minus 1 penalty rows | PDF V.1 | Steps 2 and 6 |
-| URL `/<room>/<player_name>`; host controls; no mid-round joins | PDF V.2.1 | Steps 5 and 6 |
-| Same pieces for all players in a room | PDF V.2 | Step 6 (consumes the shared sequence) |
-| Solo play; last survivor wins | PDF V.1 | Steps 4 and 6 |
-| Coverage thresholds | PDF IV, V.2.5 | Steps 0 and 8 |
-| No committed secrets | PDF V.2.5 | Step 0 |
-| Scoring, persistence and modes | PDF VI | Deferred bonus |
+| Requirement                                                             | Official source | Client coverage                       |
+| ----------------------------------------------------------------------- | --------------- | ------------------------------------- |
+| TypeScript allowed; latest JavaScript                                   | PDF IV          | Step 0                                |
+| No `this` in client code                                                | PDF IV          | Step 0 lint rule, all steps           |
+| Board and piece logic as pure functions                                 | PDF IV          | Steps 1–2                             |
+| Modern framework; no table, canvas, SVG or jQuery; Grid or Flexbox      | PDF IV, V.2     | Steps 0 and 5                         |
+| 10×20 board, original tetrominoes and rotations                         | PDF V.1         | Steps 1–2                             |
+| Left, Right, Up, Down and Space controls; lock one frame after touching | PDF V.1         | Steps 2 and 4                         |
+| Spectrum of opponents; next-piece preview                               | PDF V.1         | Steps 2 and 5                         |
+| n cleared lines send n minus 1 penalty rows                             | PDF V.1         | Steps 2 and 6                         |
+| URL `/<room>/<player_name>`; host controls; no mid-round joins          | PDF V.2.1       | Steps 5 and 6                         |
+| Same pieces for all players in a room                                   | PDF V.2         | Step 6 (consumes the shared sequence) |
+| Solo play; last survivor wins                                           | PDF V.1         | Steps 4 and 6                         |
+| Coverage thresholds                                                     | PDF IV, V.2.5   | Steps 0 and 8                         |
+| No committed secrets                                                    | PDF V.2.5       | Step 0                                |
+| Scoring, persistence and modes                                          | PDF VI          | Deferred bonus                        |
 
 ## Decisions deliberately left open
 
@@ -231,9 +231,9 @@ Manual pass against the dev server (Vite plus the game server on port 3004, Chro
 
 Ran the quality gate from a fresh `git worktree` of `401b030` (main plus PR #36): `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run build`, `npm test` and `npm run coverage` all passed. Walked every requirement in chapters IV, V and VII of the subject and recorded the method and result for each in `docs/peer-evaluation-checklist.md`.
 
-One violation found and fixed: the build shipped Vite's default `client/public/favicon.svg`, and the subject forbids SVG. It is replaced by `favicon.png` (the red T logo, 32×32), and `src/noSvgAssets.test.ts` now fails if an SVG file appears in `public/` or `src/`, or if `index.html` or `index.css` mentions SVG. Also: `client/.env.example` added (the ignored local `client/.env` only sets `VITE_SERVER_URL`); the landing page's unused `showLabel` option removed; tests added for submitting either landing form while it is invalid. The three client lines still uncovered are defensive and not required behavior; the checklist explains each.
+One violation found and fixed: the build shipped Vite's default `client/public/favicon.svg`, and the subject forbids SVG. It is replaced by `favicon.ico` (48×48 and 32×32) with PNG icons for other sizes, and `src/noSvgAssets.test.ts` now fails if an SVG file appears in `public/` or `src/`, if `index.html` or `index.css` mentions SVG, or if `index.html` links to a file missing from `public/`. Also: `client/.env.example` added (the ignored local `client/.env` only sets `VITE_SERVER_URL`); the landing page's unused `showLabel` option removed; tests added for submitting either landing form while it is invalid. The three client lines still uncovered are defensive and not required behavior; the checklist explains each.
 
-Secrets: no tracked or historical `.env`, key or credential files, and a history search for API keys, tokens and passwords found nothing. `npm audit --omit=dev` reported 0 vulnerabilities. Production smoke test (port 3010): `/` and `/red/alice` return the app, `/favicon.png` is served as `image/png`, and `/favicon.svg` is gone.
+Secrets: no tracked or historical `.env`, key or credential files, and a history search for API keys, tokens and passwords found nothing. `npm audit --omit=dev` reported 0 vulnerabilities. Production smoke test (port 3010): `/` and `/red/alice` return the app, `/favicon.ico` is served as `image/x-icon`, and `/favicon.svg` is gone.
 
 Open item for both teammates: the server treats a path ending in a known asset extension as a file request, so `/red/bob.png` returns 404 although the client accepts the name `bob.png` (issue #37).
 

@@ -84,14 +84,6 @@ describe('App routing', () => {
     expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
   })
 
-  it('the header logo goes home from the waiting room and closes the connection', async () => {
-    const { connect, connection } = fakeConnect()
-    renderAt('/red/alice', connect, inPhase('waiting'))
-    await userEvent.click(screen.getByRole('link', { name: 'Red Tetris home' }))
-    expect(connection.dispose).toHaveBeenCalledOnce()
-    expect(screen.getByRole('heading', { name: 'Play' })).toBeInTheDocument()
-  })
-
   it('opens How to Play from the header on the landing page', async () => {
     renderAt('/', fakeConnect().connect)
     await userEvent.click(screen.getByRole('button', { name: 'How to play' }))

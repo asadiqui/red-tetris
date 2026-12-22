@@ -37,7 +37,7 @@ export function LobbyScreen({ commands }: LobbyScreenProps) {
       {room !== null && (
         <div className="flex flex-col items-center gap-2 rounded-md border border-neutral-800 bg-black/40 p-4 text-center">
           <p className="font-sans text-xs font-bold uppercase tracking-wide text-neutral-400">
-            Share this code
+            Share this code with friends
           </p>
           <p
             data-testid="share-code"
