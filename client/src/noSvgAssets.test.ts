@@ -20,7 +20,7 @@ describe('no SVG in the shipped app', () => {
       '/favicon.ico',
       '/favicon-96x96.png',
       '/apple-touch-icon.png',
-      '/site.webmanifest',
+      '/manifest.json',
     ])
     for (const href of linked) {
       expect(publicFiles).toContain(`/public${href}`)
