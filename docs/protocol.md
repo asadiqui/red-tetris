@@ -271,9 +271,9 @@ Each round starts with zero scores, including a restart. These values describe t
 
 ### 9.2 Completed-round persistence
 
-Persist one result per player per completed round, keyed by `(roundId, playerId)`. Keep every player's result, including zero scores, for each retained round. To bound memory and file growth, retain the ten most recently completed rounds as complete groups; with the existing five-player room limit, this holds at most 50 player-round records. If rounds have the same completion time, retain them by ascending `roundId`. Older rounds may be evicted in full. This retention limit matches the leaderboard's maximum `limit` of 50.
+Persist one result per player per completed round, keyed by `(roundId, playerId)`. Record zero-score results too. To bound memory and file growth, retain the 50 highest individual results by the leaderboard order in section 9.3: score descending, then `completedAt`, `roundId`, and `playerId` ascending. When full, a lower-ranked result may be dropped; a new result displaces an existing one only when it ranks higher. The cap matches the leaderboard's maximum `limit` of 50.
 
-Both teammates agreed during PR #41 review to add a bounded history policy; this is the selected retention limit.
+Both teammates agreed during PR #41 review to retain the top 50 results using the leaderboard order.
 
 Keep the player-entered `playerName` as a display label; duplicate names are distinct players. The URL name and in-memory player ID are not authenticated identities. The leaderboard is a casual, unverified high-score board under the existing client-report trust model.
 

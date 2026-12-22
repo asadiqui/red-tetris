@@ -17,8 +17,8 @@ interface ScoreFile {
   entries: CompletedRoundScore[]
 }
 
-/** The room cap is five, so ten completed rounds retain at most fifty results. */
-export const MAX_RETAINED_SCORE_ROUNDS = 10
+/** Keep exactly the maximum number of entries the agreed leaderboard can return. */
+export const MAX_RETAINED_SCORE_RECORDS = 50
 
 export interface ScoreStore {
   recordCompletedRound(entries: readonly CompletedRoundScore[]): Promise<void>
@@ -45,28 +45,25 @@ function validateEntries(entries: readonly CompletedRoundScore[]): void {
   }
 }
 
-function compareRoundRecency(a: CompletedRoundScore, b: CompletedRoundScore): number {
-  const timeDifference = Date.parse(b.completedAt) - Date.parse(a.completedAt)
+/** Shared deterministic order for persistence retention and the leaderboard. */
+export function compareLeaderboardScores(a: CompletedRoundScore, b: CompletedRoundScore): number {
+  if (a.score !== b.score) return b.score - a.score
+  const timeDifference = Date.parse(a.completedAt) - Date.parse(b.completedAt)
   if (timeDifference !== 0) return timeDifference
-  if (a.roundId < b.roundId) return -1
-  if (a.roundId > b.roundId) return 1
+  if (a.roundId !== b.roundId) return a.roundId < b.roundId ? -1 : 1
+  if (a.playerId !== b.playerId) return a.playerId < b.playerId ? -1 : 1
   return 0
 }
 
-function retainRecentRounds(entries: Map<string, CompletedRoundScore>): void {
-  const latestByRound = new Map<string, CompletedRoundScore>()
-  for (const entry of entries.values()) {
-    const latest = latestByRound.get(entry.roundId)
-    if (!latest || compareRoundRecency(entry, latest) < 0) latestByRound.set(entry.roundId, entry)
-  }
-  const retainedRoundIds = new Set(
-    [...latestByRound.values()]
-      .sort(compareRoundRecency)
-      .slice(0, MAX_RETAINED_SCORE_ROUNDS)
-      .map((entry) => entry.roundId),
+function retainTopScores(entries: Map<string, CompletedRoundScore>): void {
+  const retainedKeys = new Set(
+    [...entries.entries()]
+      .sort(([, a], [, b]) => compareLeaderboardScores(a, b))
+      .slice(0, MAX_RETAINED_SCORE_RECORDS)
+      .map(([key]) => key),
   )
-  for (const [key, entry] of entries) {
-    if (!retainedRoundIds.has(entry.roundId)) entries.delete(key)
+  for (const key of entries.keys()) {
+    if (!retainedKeys.has(key)) entries.delete(key)
   }
 }
 
@@ -80,7 +77,7 @@ export class InMemoryScoreStore implements ScoreStore {
       const key = keyFor(entry)
       if (!this.#entries.has(key)) this.#entries.set(key, { ...entry })
     }
-    retainRecentRounds(this.#entries)
+    retainTopScores(this.#entries)
   }
 
   async readAll(): Promise<CompletedRoundScore[]> {
@@ -90,7 +87,7 @@ export class InMemoryScoreStore implements ScoreStore {
   async flush(): Promise<void> {}
 }
 
-/** Single-process JSON persistence for ten complete rounds. Writes are serialized and atomic. */
+/** Single-process JSON persistence for the top fifty completed scores. Writes are serialized and atomic. */
 export class JsonScoreStore implements ScoreStore {
   readonly filePath: string
   #entries = new Map<string, CompletedRoundScore>()
@@ -104,7 +101,7 @@ export class JsonScoreStore implements ScoreStore {
     this.filePath = filePath
   }
 
-  /** Records at most one result per (roundId, playerId), including zero scores, then prunes old rounds. */
+  /** Records at most one result per (roundId, playerId), including zero scores, then retains the top fifty. */
   recordCompletedRound(entries: readonly CompletedRoundScore[]): Promise<void> {
     const operation = this.#writeQueue.then(() => this.#record(entries))
     this.#writeQueue = operation.catch(() => undefined)
@@ -130,7 +127,7 @@ export class JsonScoreStore implements ScoreStore {
     } catch (error) {
       // Keep the current process's completed results available even if existing storage is unreadable.
       for (const entry of entries) this.#entries.set(keyFor(entry), { ...entry })
-      retainRecentRounds(this.#entries)
+      retainTopScores(this.#entries)
       throw error
     }
 
@@ -138,7 +135,7 @@ export class JsonScoreStore implements ScoreStore {
       const key = keyFor(entry)
       if (!this.#entries.has(key)) this.#entries.set(key, { ...entry })
     }
-    retainRecentRounds(this.#entries)
+    retainTopScores(this.#entries)
     await this.#writeFile()
   }
 
@@ -167,7 +164,7 @@ export class JsonScoreStore implements ScoreStore {
       const key = keyFor(entry)
       if (!this.#entries.has(key)) this.#entries.set(key, { ...entry })
     }
-    retainRecentRounds(this.#entries)
+    retainTopScores(this.#entries)
     this.#loaded = true
     if (this.#entries.size < data.entries.length) {
       try {
