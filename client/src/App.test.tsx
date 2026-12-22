@@ -131,6 +131,7 @@ describe('App routing', () => {
     ['a whitespace-only room', '/%20%20/alice', 'room name is empty'],
     ['a name that is too long', `/red/${'a'.repeat(65)}`, 'longer than 64'],
     ['a control character', '/red/al%0Aice', 'control character'],
+    ['a name the server reads as a file', '/red/bob.png', 'cannot end in ".png"'],
   ])('shows the invalid address screen for %s and does not join', (_label, path, fragment) => {
     const { connect } = fakeConnect()
     renderAt(path, connect)
@@ -148,6 +149,7 @@ describe('App routing', () => {
     ['surrounding whitespace', '/%20red%20/%09alice', 'red', 'alice'],
     ['a trailing slash', '/red/alice/', 'red', 'alice'],
     ['a dotted name', '/red/al.ice', 'red', 'al.ice'],
+    ['a room name with a file extension', '/red.png/alice', 'red.png', 'alice'],
   ])('joins with %s', (_label, path, room, playerName) => {
     const { connect, connection } = fakeConnect()
     renderAt(path, connect)
