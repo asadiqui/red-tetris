@@ -337,6 +337,8 @@ These steps are optional and outside the mandatory delivery. Start them only aft
 
 **Documentation:** Record accepted bonus rules and protocol changes in jointly owned protocol/type docs, linked from this plan. Keep mandatory and bonus behavior distinct.
 
+**Proposal for joint review:** [docs/bonus-contract-proposal.md](bonus-contract-proposal.md) records a concrete A-owned starting proposal for score formula and trust, persisted completed-run identity, JSON storage, leaderboard query/order, and `classic`/`increased_gravity` round modes. These choices are not agreed or frozen yet; no mandatory protocol or shared types were changed. A1 remains in progress until B reviews the proposal and both sides settle the contract.
+
 ### Bonus A2 — Calculate, validate, and persist round scores
 
 **Why / dependency:** Implements A's assigned score handling and cross-session persistence after A1 settles scoring and submission rules.

@@ -7,11 +7,16 @@
     "node": ">=26 <27"
   },
   "scripts": {
+    "predev": "npm run build --workspace=@red-tetris/shared",
     "dev": "tsx watch src/main.ts",
+    "prebuild": "npm run build --workspace=@red-tetris/shared",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/main.js",
+    "pretypecheck": "npm run build --workspace=@red-tetris/shared",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.integration-test.json",
+    "pretest": "npm run build --workspace=@red-tetris/shared",
     "test": "vitest run",
+    "precoverage": "npm run build --workspace=@red-tetris/shared",
     "coverage": "vitest run --coverage",
     "clean": "node -e \"for(const path of ['dist','coverage'])require('node:fs').rmSync(path,{recursive:true,force:true})\""
   },

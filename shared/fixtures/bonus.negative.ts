@@ -1,0 +1,44 @@
+/** Proposed Bonus A1 shapes that must be rejected by TypeScript. */
+import type {
+  BonusClientToServerEvents,
+  BonusGameRoundData,
+  BonusLinesClearedData,
+  BonusMode,
+  LeaderboardEntry,
+  RoomSetModePayload,
+  ScoreUpdatedPayload,
+} from '../src/index.ts'
+
+// @ts-expect-error unsupported modes are not part of the shared contract
+const invalidMode: BonusMode = 'turbo'
+
+// @ts-expect-error a mode change requires the agreed mode field
+const missingMode: RoomSetModePayload = { requestId: 'mode-2' }
+
+// @ts-expect-error a round response must report the selected mode
+const missingRoundMode: BonusGameRoundData = { roundId: 'round-8', players: [] }
+
+// @ts-expect-error a bonus line-clear acknowledgement retains penaltyCount and adds both score fields
+const missingScoreFields: BonusLinesClearedData = { penaltyCount: 1 }
+
+// @ts-expect-error score notifications require round identity and both score values
+const incompleteScoreUpdate: ScoreUpdatedPayload = { playerId: 'p-1', playerName: 'Alice', roundId: 'r-1' }
+
+const invalidLeaderboardMode: LeaderboardEntry = {
+  playerName: 'Alice',
+  score: 100,
+  completedAt: '2026-12-20T20:00:00.000Z',
+  // @ts-expect-error persisted leaderboard entries must use a supported mode
+  mode: 'invisible',
+}
+
+// @ts-expect-error commands outside the proposed contract are not accepted
+type UnknownBonusCommand = BonusClientToServerEvents['game:teleport']
+
+void invalidMode
+void missingMode
+void missingRoundMode
+void missingScoreFields
+void incompleteScoreUpdate
+void invalidLeaderboardMode
+void (undefined as unknown as UnknownBonusCommand)
