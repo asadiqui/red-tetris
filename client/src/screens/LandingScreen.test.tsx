@@ -150,6 +150,28 @@ describe('LandingScreen', () => {
     },
   )
 
+  it.each([
+    ['Create', () => createName(), () => createButton()],
+    ['Join', () => joinName(), () => joinButton()],
+  ])('refuses a %s name the server would read as a file', async (_label, field, button) => {
+    renderLanding()
+    await userEvent.type(codeField(), '7F3Q')
+    await userEvent.type(field(), 'bob.png')
+    expect(field()).toHaveAttribute('aria-invalid', 'true')
+    expect(field()).toHaveAccessibleDescription(
+      'The player name cannot end in ".png": the server would read the address as a file.',
+    )
+    expect(button()).toBeDisabled()
+  })
+
+  it('accepts a room code with a file extension, since only the name ends the address', async () => {
+    renderLanding('Bob')
+    await userEvent.type(codeField(), 'red.png')
+    expect(joinButton()).toBeEnabled()
+    await userEvent.click(joinButton())
+    expect(screen.getByTestId('probe')).toHaveTextContent('red.png|Bob')
+  })
+
   it('keeps the Create and Join names independent', async () => {
     renderLanding()
     await userEvent.type(createName(), 'Alice')
