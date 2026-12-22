@@ -9,9 +9,22 @@ const publicFiles = Object.keys(import.meta.glob('/public/**/*', { query: '?url'
 const sourceSvgFiles = Object.keys(import.meta.glob('/src/**/*.svg', { query: '?url' }))
 
 describe('no SVG in the shipped app', () => {
-  it('has a PNG favicon and no SVG file in public/', () => {
-    expect(publicFiles).toContain('/public/favicon.png')
+  it('has an ICO favicon and no SVG file in public/', () => {
+    expect(publicFiles).toContain('/public/favicon.ico')
     expect(publicFiles.filter((file) => /\.svg$/i.test(file))).toEqual([])
+  })
+
+  it('links from index.html only to files that exist in public/', () => {
+    const linked = [...indexHtml.matchAll(/<link [^>]*href="([^"]+)"/g)].map((match) => match[1])
+    expect(linked).toEqual([
+      '/favicon.ico',
+      '/favicon-96x96.png',
+      '/apple-touch-icon.png',
+      '/site.webmanifest',
+    ])
+    for (const href of linked) {
+      expect(publicFiles).toContain(`/public${href}`)
+    }
   })
 
   it('has no SVG file in src/', () => {

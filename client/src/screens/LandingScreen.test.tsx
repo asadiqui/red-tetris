@@ -31,6 +31,14 @@ const createButton = () => screen.getByRole('button', { name: 'Create game' })
 const joinButton = () => screen.getByRole('button', { name: 'Join game' })
 
 describe('LandingScreen', () => {
+  it('shows the logo image above the wordmark', () => {
+    renderLanding()
+    expect(screen.getByTestId('logo-image')).toHaveAttribute(
+      'src',
+      expect.stringMatching(/red-tetris-logo.*\.png$/),
+    )
+  })
+
   it('opens with an empty name, no errors and both actions disabled', () => {
     renderLanding()
     expect(createName()).toHaveValue('')

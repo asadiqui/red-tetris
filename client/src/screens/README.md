@@ -8,13 +8,13 @@
 
 ## Header
 
-`GameHeader` shows the logo on the left; its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
+`GameHeader` has no logo (the landing page shows the logo and wordmark); its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
 
-| Where                 | Logo         | How to play (?)              | Leave                                                                                          |
-| --------------------- | ------------ | ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| Landing, invalid page | links to `/` | shown                        | not shown                                                                                      |
-| Room, outside a round | links to `/` | shown                        | one click                                                                                      |
-| Room, in a round      | not a link   | hidden; an open panel closes | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
+| Where                 | How to play (?)              | Leave                                                                                          |
+| --------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| Landing, invalid page | shown                        | not shown                                                                                      |
+| Room, outside a round | shown                        | one click                                                                                      |
+| Room, in a round      | hidden; an open panel closes | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
 
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 

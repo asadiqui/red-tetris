@@ -1,27 +1,16 @@
-type BrandSize = 'header' | 'hero'
+import logoUrl from '../assets/red-tetris-logo.png'
 
-const LOGO_CELLS = [
-  'col-start-2 row-start-1',
-  'col-start-1 row-start-2',
-  'col-start-2 row-start-2',
-  'col-start-3 row-start-2',
-]
-
-const CELL_SIZE: Record<BrandSize, string> = {
-  header: 'h-3.5 w-3.5 sm:h-4 sm:w-4',
-  hero: 'h-7 w-7 sm:h-10 sm:w-10',
-}
-
-export function Logo({ size }: { readonly size: BrandSize }) {
+// Decorative: the landing hero that shows it is aria-hidden.
+export function Logo() {
   return (
-    <div aria-hidden="true" className="grid grid-cols-3 grid-rows-2 gap-0.5">
-      {LOGO_CELLS.map((position) => (
-        <div
-          key={position}
-          className={`${position} ${CELL_SIZE[size]} rounded-xs bg-crt-accent shadow-[0_0_8px_var(--color-crt-accent)]`}
-        />
-      ))}
-    </div>
+    <img
+      src={logoUrl}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      data-testid="logo-image"
+      className="block h-28 w-28 select-none sm:h-36 sm:w-36"
+    />
   )
 }
 
