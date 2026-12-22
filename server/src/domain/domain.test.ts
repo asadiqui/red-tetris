@@ -130,6 +130,29 @@ describe('Game', () => {
     expectDomainError(() => game.addPlayer(first), 'ALREADY_JOINED')
   })
 
+  it('caps membership at five and frees a slot when a member leaves', () => {
+    const game = new Game('red')
+    const members = Array.from({ length: 5 }, (_, index) => player(`p${index + 1}`))
+    members.forEach((member) => game.addPlayer(member))
+
+    expect(game.players).toHaveLength(5)
+    expectDomainError(() => game.addPlayer(player('p6')), 'ROOM_FULL')
+    expect(game.players.map((member) => member.playerId)).not.toContain('p6')
+
+    game.removePlayer('p3')
+    game.addPlayer(player('p6'))
+    expect(game.players.map((member) => member.playerId)).toEqual(['p1', 'p2', 'p4', 'p5', 'p6'])
+  })
+
+  it('keeps running-phase rejection precedence even when the room is at capacity', () => {
+    const game = new Game('red')
+    Array.from({ length: 5 }, (_, index) => player(`p${index + 1}`)).forEach((member) => game.addPlayer(member))
+    game.startRound('p1', 'round-1')
+
+    expectDomainError(() => game.addPlayer(player('p6')), 'ROOM_LOCKED')
+    expect(game.players).toHaveLength(5)
+  })
+
   it('migrates the host to the earliest joined survivor and reports membership errors', () => {
     const game = new Game('red')
     const first = player('p1')

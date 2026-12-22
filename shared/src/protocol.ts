@@ -21,6 +21,9 @@
 /** Section 4: room phases. */
 export type RoomPhase = 'waiting' | 'running' | 'over'
 
+/** Proposed Section 4 amendment: maximum connected members in a joinable room. */
+export const MAX_PLAYERS_PER_ROOM = 5
+
 /** Section 5.3: the seven tetromino types. */
 export type PieceType = 'I' | 'J' | 'L' | 'O' | 'S' | 'T' | 'Z'
 
@@ -46,6 +49,7 @@ export type ErrorCode =
   | 'ALREADY_JOINED'
   | 'NOT_IN_ROOM'
   | 'ROOM_LOCKED'
+  | 'ROOM_FULL'
   | 'HOST_ONLY'
   | 'GAME_ALREADY_RUNNING'
   | 'GAME_NOT_OVER'
