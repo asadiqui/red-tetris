@@ -6,7 +6,7 @@ import { CubeStack } from '../components/Cube'
 import { CyberFrame } from '../components/CyberFrame'
 import type { Cell } from '../components/floatingPieces'
 import { fitsInAddress, generateRoomCode, roomPath } from '../routing/roomPath'
-import { validateRouteValue, type ValueResult } from '../routing/validateRoute'
+import { validatePlayerName, validateRouteValue, type ValueResult } from '../routing/validateRoute'
 import type { RootState } from '../store/store'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../theme/ui'
 
@@ -14,13 +14,14 @@ type LandingScreenProps = {
   readonly makeRoomCode?: () => string
 }
 
-const validateField = (raw: string, label: string): ValueResult => {
-  const result = validateRouteValue(raw, label)
-  if (result.ok && !fitsInAddress(result.value)) {
-    return { ok: false, message: `The ${label} cannot be "." or "..".` }
-  }
-  return result
-}
+const keepInAddress = (result: ValueResult, label: string): ValueResult =>
+  result.ok && !fitsInAddress(result.value)
+    ? { ok: false, message: `The ${label} cannot be "." or "..".` }
+    : result
+
+const checkPlayerName = (raw: string) => keepInAddress(validatePlayerName(raw), 'player name')
+const checkRoomCode = (raw: string) =>
+  keepInAddress(validateRouteValue(raw, 'room code'), 'room code')
 
 const STAIRS: readonly Cell[] = [
   [2, 0],
@@ -105,10 +106,10 @@ function ActionButton({ label, variant, disabled }: ActionButtonProps) {
 }
 
 // One text field's value, its validation, and its error once the player has typed in it.
-function useCheckedField(initial: string, label: string) {
+function useCheckedField(initial: string, check: (raw: string) => ValueResult) {
   const [value, setValue] = useState(initial)
   const [touched, setTouched] = useState(false)
-  const result = validateField(value, label)
+  const result = check(value)
   const error = touched && !result.ok ? result.message : null
   const change = (next: string) => {
     setValue(next)
@@ -121,9 +122,9 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
   const navigate = useNavigate()
   const lastPlayerName = useSelector((state: RootState) => state.session.lastPlayerName)
   // Create and Join each have their own name field; both start from the last name used.
-  const createName = useCheckedField(lastPlayerName ?? '', 'player name')
-  const joinName = useCheckedField(lastPlayerName ?? '', 'player name')
-  const code = useCheckedField('', 'room code')
+  const createName = useCheckedField(lastPlayerName ?? '', checkPlayerName)
+  const joinName = useCheckedField(lastPlayerName ?? '', checkPlayerName)
+  const code = useCheckedField('', checkRoomCode)
 
   const create = (event: FormEvent) => {
     event.preventDefault()

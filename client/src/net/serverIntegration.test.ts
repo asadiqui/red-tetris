@@ -3,13 +3,17 @@
 // game server, running in this process. Each test is one contract fixture from
 // docs/protocol.md section 7. Nothing here is mocked: commands, acknowledgements and
 // notifications go over real Socket.IO connections.
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { PieceType } from '@red-tetris/shared'
 import { io } from 'socket.io-client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGameServer } from '../../../server/src/index.js'
 import { createGameController, type GameController } from '../game/controller'
 import type { RoomConnection } from '../game/roomCommands'
+import { SERVER_FILE_EXTENSIONS, validatePlayerName } from '../routing/validateRoute'
 import { selectIsHost } from '../store/selectors'
 import { ZERO_SPECTRUM } from '../store/session'
 import { makeStore, type AppStore } from '../store/store'
@@ -334,5 +338,92 @@ describe('client against the real server (protocol section 7)', () => {
     expect(play(alice).board).toBe(aliceBoard)
     expect(session(alice).phase).toBe('running')
     expectNoClientErrors(alice, bob, carol)
+  })
+})
+
+// Issue #37: the client refuses exactly the player names whose address the server
+// would answer with 404, so a name the client accepts always loads the app.
+describe('player names and the file paths of the server', () => {
+  // Written out here, not taken from the client's list, so a missing or extra entry
+  // on either side fails: the extensions the server serves today, then common ones
+  // it might add later.
+  const PROBED_EXTENSIONS = [
+    '.css',
+    '.gif',
+    '.html',
+    '.ico',
+    '.jpeg',
+    '.jpg',
+    '.js',
+    '.json',
+    '.map',
+    '.png',
+    '.svg',
+    '.webp',
+    '.woff',
+    '.woff2',
+    '.txt',
+    '.xml',
+    '.ttf',
+    '.otf',
+    '.eot',
+    '.avif',
+    '.bmp',
+    '.mp3',
+    '.mp4',
+    '.webm',
+    '.wasm',
+    '.pdf',
+    '.zip',
+    '.mjs',
+    '.cjs',
+    '.ts',
+    '.tsx',
+    '.jsx',
+    '.webmanifest',
+  ]
+
+  let buildDirectory: string | null = null
+
+  afterEach(async () => {
+    if (buildDirectory !== null) await rm(buildDirectory, { recursive: true, force: true })
+    buildDirectory = null
+  })
+
+  // A real server with a minimal client build, so app paths return its index.html.
+  const startServerWithBuild = async (): Promise<string> => {
+    buildDirectory = await mkdtemp(join(tmpdir(), 'red-tetris-build-'))
+    await writeFile(join(buildDirectory, 'index.html'), '<!doctype html><title>app</title>')
+    const server = createGameServer(undefined, undefined, undefined, buildDirectory)
+    running.push(server)
+    await new Promise<void>((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve))
+    const { port } = server.httpServer.address() as AddressInfo
+    return `http://127.0.0.1:${port}`
+  }
+
+  it.each(PROBED_EXTENSIONS)(
+    'a name ending in %s: the client refuses it exactly when the server answers 404',
+    async (extension) => {
+      const url = await startServerWithBuild()
+      for (const name of [`bob${extension}`, `bob${extension.toUpperCase()}`]) {
+        const response = await fetch(`${url}/red/${encodeURIComponent(name)}`)
+        const clientAccepts = validatePlayerName(name).ok
+        expect({ name, status: response.status }).toEqual({
+          name,
+          status: clientAccepts ? 200 : 404,
+        })
+      }
+    },
+  )
+
+  it('probes every extension the client refuses', () => {
+    expect(PROBED_EXTENSIONS).toEqual(expect.arrayContaining([...SERVER_FILE_EXTENSIONS]))
+  })
+
+  it('serves the app for a room name with a file extension', async () => {
+    const url = await startServerWithBuild()
+    const response = await fetch(`${url}/red.png/bob`)
+    expect(response.status).toBe(200)
+    expect(await response.text()).toContain('<title>app</title>')
   })
 })

@@ -35,13 +35,50 @@ export const validateRouteValue = (raw: string | undefined, label: string): Valu
   return { ok: true, value }
 }
 
+export const SERVER_FILE_EXTENSIONS: readonly string[] = [
+  '.css',
+  '.gif',
+  '.html',
+  '.ico',
+  '.jpeg',
+  '.jpg',
+  '.js',
+  '.json',
+  '.map',
+  '.png',
+  '.svg',
+  '.webp',
+  '.woff',
+  '.woff2',
+]
+
+export const serverFileExtension = (value: string): string | null => {
+  const dot = value.lastIndexOf('.')
+  if (dot === -1) return null
+  const extension = value.slice(dot).toLowerCase()
+  return SERVER_FILE_EXTENSIONS.includes(extension) ? extension : null
+}
+
+export const validatePlayerName = (raw: string | undefined): ValueResult => {
+  const result = validateRouteValue(raw, 'player name')
+  if (!result.ok) return result
+  const extension = serverFileExtension(result.value)
+  if (extension !== null) {
+    return {
+      ok: false,
+      message: `The player name cannot end in "${extension}": the server would read the address as a file.`,
+    }
+  }
+  return result
+}
+
 export const validateRouteParams = (
   room: string | undefined,
   playerName: string | undefined,
 ): RouteResult => {
   const roomResult = validateRouteValue(room, 'room name')
   if (!roomResult.ok) return { ok: false, message: `${roomResult.message} ${ROUTE_USAGE}` }
-  const nameResult = validateRouteValue(playerName, 'player name')
+  const nameResult = validatePlayerName(playerName)
   if (!nameResult.ok) return { ok: false, message: `${nameResult.message} ${ROUTE_USAGE}` }
   return { ok: true, route: { room: roomResult.value, playerName: nameResult.value } }
 }

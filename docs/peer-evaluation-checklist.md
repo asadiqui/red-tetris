@@ -56,7 +56,7 @@ None of them is required behavior:
 | 20 | Same pieces in the same positions and coordinates, even at different times (V.2) | Fixture 2: origin `{x:3, y:0}`, rotation 0, identical descriptors on later requests | Pass |
 | 21 | No persistence (V.2) | No `localStorage`, `sessionStorage`, IndexedDB or cookies in the client; the last name is kept in memory only | Pass |
 | 22 | Single Page Application (V.2, V.2.3) | One `index.html` in the build; production server returns it for `/` and `/red/alice` (smoke test below) | Pass |
-| 23 | URL `/<room>/<player_name>`, with a router (V.2.1) | `BrowserRouter`; `routing/*.test.ts`; `/red/alice` joins | Pass, with one open item below |
+| 23 | URL `/<room>/<player_name>`, with a router (V.2.1) | `BrowserRouter`; `routing/*.test.ts`; `/red/alice` joins; player names the server would serve as files are refused (#37) | Pass |
 | 24 | First player is host and starts or restarts (V.2.1) | Fixtures 1 and 7; lobby tests (Start for the host only) | Pass |
 | 25 | Host leaves → another player becomes host (V.2.1) | Fixture 4 | Pass |
 | 26 | No joining a started round until the next one (V.2.1) | Fixtures 5 and 7 (`ROOM_LOCKED`, "Game in progress" screen); manual: reload mid-round showed that screen | Pass |
@@ -67,6 +67,6 @@ None of them is required behavior:
 | 31 | No credentials, keys or env variables in the repository; `.env` ignored (V.2.5) | No tracked `.env`, key or credential files, now or in history; history search for API keys, tokens and passwords found none; `.gitignore` ignores `.env` and `.env.*` except `.env.example`. **Added in this step:** `client/.env.example` (the local `client/.env` holds only `VITE_SERVER_URL`) | Pass |
 | 32 | The game is fully functional (VII) | Fixtures 1–8 against the real server; manual multi-tab passes (Steps 6, 7 and the landing-page work) | Pass |
 
-## Open item
+## Resolved item
 
-**A player name ending in a file extension cannot be opened directly** ([#37](https://github.com/asadiqui/red-tetris/issues/37)). The server treats a path whose last segment ends in a known asset extension (`.png`, `.js`, `.css`, `.map`, …, in any case) as a file request, so loading `/red/bob.png` returns 404 instead of the app. A room name with an extension (`/red.png/bob`) works. The client accepts such names, and navigating from the landing page works because it does not reload the page, but a refresh or a shared link fails. Fixing it needs a decision between both teammates: either the client refuses those names, or the server serves the app for two-segment paths. Tracked in #37, not changed here.
+**A player name ending in a file extension could not be opened directly** ([#37](https://github.com/asadiqui/red-tetris/issues/37)). The server treats a path whose last segment ends in a known asset extension (`.png`, `.js`, `.css`, `.map`, …, in any case) as a file request and answers 404. Resolved on the client side (option 1 of #37): the address check and the landing page now refuse such player names with a message, and `net/serverIntegration.test.ts` compares the client's list with the real server for 33 extensions in both cases. Room names with an extension (`/red.png/bob`) still work.
