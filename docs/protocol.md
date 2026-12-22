@@ -1,6 +1,6 @@
 # Red Tetris Client/Server Protocol
 
-**Status: frozen base contract. A five-member room-capacity amendment is proposed in a separate PR and remains pending joint review.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
+**Status: frozen. Reviewed and agreed by both teammates on 2026-12-08; amended with the five-member room-capacity rule on 2026-12-21.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
 
 ## 1. Source requirements and scope
 
@@ -235,6 +235,6 @@ These examples are normative for the proposed contract and should be implemented
 
 ## 8. Agreed decisions
 
-The PDF and work split do not determine the following details. Both teammates reviewed and agreed them: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; batched index-based piece requests (no per-player cursor, no `requestId`, count of 1–16); spectrum sequence/value validation and publish timing; the 1–4 line-clear limit; no reconnect (a refresh during a running round eliminates the player); clients stopping on `game:over`; penalty handling after elimination; penalty rows applied at the next spawn; and client-reported line-clear/top-out authority. The five-member room cap and `ROOM_FULL` behavior remain a proposed amendment pending review and agreement by both teammates.
+The PDF and work split do not determine the following details. Both teammates reviewed and agreed them: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; batched index-based piece requests (no per-player cursor, no `requestId`, count of 1–16); spectrum sequence/value validation and publish timing; the 1–4 line-clear limit; no reconnect (a refresh during a running round eliminates the player); clients stopping on `game:over`; penalty handling after elimination; penalty rows applied at the next spawn; and client-reported line-clear/top-out authority. Both teammates also agreed on 2026-12-21 to cap a room at five connected players while joinable (`waiting`/`over`) and return `ROOM_FULL` for a sixth join. `ROOM_LOCKED` takes precedence during a running round.
 
 No application handlers are implemented by this document. Step 2 onward can implement against this contract. Any later change needs both teammates' agreement and an update to this document and both implementations.
