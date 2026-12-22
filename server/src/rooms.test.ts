@@ -889,9 +889,8 @@ describe('Socket.IO room membership', () => {
     const started = await start(alice, 'topout-score-start')
     if (!started.ok) throw new Error('Expected the round to start')
     await reportLines(alice, 'topout-score-clear', started.data.roundId, 'topout-score-event', 1)
-    await topOut(alice, 'topout-score-alice', started.data.roundId, 'topout-score-alice-event')
-
     const over = listen<GameOverPayload>(bob, 'game:over')
+    await topOut(alice, 'topout-score-alice', started.data.roundId, 'topout-score-alice-event')
     expect(await over).toEqual({
       roundId: started.data.roundId,
       reason: 'last_player',
