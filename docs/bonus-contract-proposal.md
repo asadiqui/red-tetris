@@ -29,9 +29,9 @@
 
 ### Leaderboard query
 
-- Add `GET /leaderboard.json?limit=10`; default to 10 entries and accept integer limits from 1 through 50. This one-segment route cannot collide with valid game URLs, which have exactly two path segments. Return `{ "entries": [{ "playerName", "score", "completedAt", "mode" }] }` with HTTP 200, including `{ "entries": [] }` when empty.
+- Add `GET /leaderboard.json?limit=10`; default to 10 entries and accept integer limits from 1 through 50. Reject invalid values and repeated `limit` keys with HTTP 400 and a typed `{ "error": { "code": "BAD_REQUEST", "message": "..." } }` body; do not silently choose one duplicate value. This one-segment route cannot collide with valid game URLs, which have exactly two path segments. Return `{ "entries": [{ "playerName", "score", "completedAt", "mode" }] }` with HTTP 200, including `{ "entries": [] }` when empty.
 - Sort by score descending, then completion time ascending (earlier achievement wins a tie), then `roundId` ascending and `playerId` ascending for deterministic ordering. Return only the requested leading entries.
-- Invalid limits return HTTP 400 with a small JSON error body. Storage read/parse failures return HTTP 500 without exposing filesystem paths or internal exception text. This endpoint is public and contains only player-entered display names and public score values.
+- Invalid limits return HTTP 400 with `{ "error": { "code": "BAD_REQUEST", "message": "..." } }`. Storage read/parse failures return HTTP 500 with `{ "error": { "code": "INTERNAL_ERROR", "message": "Unable to read the leaderboard." } }`, without exposing filesystem paths or internal exception text. This endpoint is public and contains only player-entered display names and public score values.
 
 ### Round modes
 
@@ -91,9 +91,16 @@ interface LeaderboardResponse {
   }>
 }
 
+interface LeaderboardErrorResponse {
+  error: {
+    code: 'BAD_REQUEST' | 'INTERNAL_ERROR'
+    message: string
+  }
+}
+
 interface LeaderboardQuery {
-  /** Raw URL query text; the server parses and validates 1–50, default 10. */
-  limit?: string
+  /** Raw URL query text; repeated keys are represented as multiple values and rejected. */
+  limit?: string | string[]
 }
 ```
 
@@ -142,6 +149,8 @@ The leaderboard returns a bounded ordered list, for example:
 
 The earlier equal score ranks first. Two records may have the same `playerName`; their underlying run keys remain distinct.
 
+Invalid limit examples are `0`, `51`, `-1`, `abc`, `1.5`, and the empty string. `?limit=1&limit=2` is also rejected with HTTP 400 `BAD_REQUEST`; the server must not silently use the first or last value. Storage failures return HTTP 500 `INTERNAL_ERROR` with the generic message `Unable to read the leaderboard.`
+
 The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, the four score awards, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. The negative file checks unsupported/missing mode fields and incomplete score payloads. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests for later bonus steps.
 
 ## Contract fixtures required before implementation
@@ -149,7 +158,7 @@ The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; r
 1. **Completed multiplayer round:** clear counts 1, 2, 3, and 4 award 100, 300, 500, and 800 respectively; the same events route mandatory penalties as before; each player receives the correct running score, and completed results persist.
 2. **Invalid clear and duplicate:** malformed/out-of-range counts change no score; repeating an accepted event ID leaves the score unchanged and replays its original result.
 3. **Two separate players with the same display name:** separate `(roundId, playerId)` records are written; both show the name as an unverified label.
-4. **Leaderboard:** `GET /leaderboard.json` with an empty store returns an empty list; equal scores sort by earlier completion then stable IDs; invalid limits reject; requested limits are bounded; storage read failure returns a generic server error; the one-segment route does not consume a valid game URL.
+4. **Leaderboard:** `GET /leaderboard.json` with an empty store returns an empty list; equal scores sort by earlier completion then stable IDs; `limit` values `0`, `51`, `-1`, `abc`, `1.5`, and empty reject; repeated `limit` values reject instead of selecting one; requested limits are bounded; storage read failure returns a typed generic server error; the one-segment route does not consume a valid game URL.
 5. **Mode default and selection:** new room starts `classic`; host-selected `increased_gravity` reaches existing room members through `room:modeChanged` and later joiners in `room:join`; start/restart acknowledgements and notifications carry the current mode; unknown mode, running-phase selection, or non-host selection is rejected without changing the selected mode or partially transitioning the round.
 6. **Mandatory compatibility:** with no mode selected and with scoring UI unused, mandatory room, piece, penalty, and game-over fixtures continue to behave unchanged.
 

@@ -352,9 +352,9 @@ export interface ScoreUpdatedPayload extends PlayerSummary {
   totalScore: number
 }
 
-/** Bonus A1: raw URL query value. Runtime validation enforces integer limits 1-50. */
+/** Bonus A1: raw URL query values. Repeated `limit` keys are rejected at runtime. */
 export interface LeaderboardQuery {
-  limit?: string
+  limit?: string | readonly string[]
 }
 
 /** Bonus A1: one persisted, completed player result. */
@@ -370,6 +370,16 @@ export interface LeaderboardResponse {
   entries: LeaderboardEntry[]
 }
 
+/** Bonus A1: JSON error response for invalid queries and leaderboard storage failures. */
+export type LeaderboardErrorCode = 'BAD_REQUEST' | 'INTERNAL_ERROR'
+
+export interface LeaderboardErrorResponse {
+  error: {
+    code: LeaderboardErrorCode
+    message: string
+  }
+}
+
 /** Bonus A1: event map proposed for a client implementing the complete bonus contract. */
 export interface BonusClientToServerEvents extends Omit<
   ClientToServerEvents,
@@ -382,7 +392,7 @@ export interface BonusClientToServerEvents extends Omit<
   'game:linesCleared': Command<LinesClearedPayload, BonusLinesClearedData>
 }
 
-/** Bonus A1: event map proposed for a client implementing the complete bonus contract. */
+/** Bonus A1: notification map proposed for a server implementing the bonus contract (server → client). */
 export interface BonusServerToClientEvents extends Omit<
   ServerToClientEvents,
   'game:started' | 'game:restarted'

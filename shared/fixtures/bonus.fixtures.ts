@@ -10,6 +10,7 @@ import type {
   BonusMode,
   BonusServerToClientEvents,
   BonusRoomJoinData,
+  LeaderboardErrorResponse,
   LeaderboardQuery,
   LeaderboardResponse,
   RoomModeData,
@@ -43,8 +44,23 @@ export const bonusJoinAck = {
     player: { ...alice, host: false, active: true },
     phase: 'waiting',
     roundId: null,
-    players: [{ ...alice, host: false, active: true, spectrum: null }],
+    players: [
+      { ...bob, host: true, active: true, spectrum: null },
+      { ...alice, host: false, active: true, spectrum: null },
+    ],
     mode: 'increased_gravity',
+  },
+} satisfies Ack<BonusRoomJoinData>
+
+export const firstBonusJoinAck = {
+  ok: true,
+  data: {
+    room: 'new-room',
+    player: { ...alice, host: true, active: true },
+    phase: 'waiting',
+    roundId: null,
+    players: [{ ...alice, host: true, active: true, spectrum: null }],
+    mode: 'classic',
   },
 } satisfies Ack<BonusRoomJoinData>
 
@@ -119,13 +135,28 @@ export const runningModeAck = {
 
 export const invalidLeaderboardLimitResponse = {
   error: { code: 'BAD_REQUEST', message: 'limit must be an integer from 1 through 50.' },
-} as const
+} satisfies LeaderboardErrorResponse
+
+export const leaderboardStorageErrorResponse = {
+  error: { code: 'INTERNAL_ERROR', message: 'Unable to read the leaderboard.' },
+} satisfies LeaderboardErrorResponse
 
 export const leaderboardLimitBoundaries = [
   { query: undefined, expectedLimit: 10 },
   { query: '1', expectedLimit: 1 },
   { query: '50', expectedLimit: 50 },
 ] as const
+
+// Invalid values and repeated limit keys all produce HTTP 400 BAD_REQUEST.
+export const rejectedLeaderboardLimitQueries: readonly LeaderboardQuery[] = [
+  { limit: '0' },
+  { limit: '51' },
+  { limit: '-1' },
+  { limit: 'abc' },
+  { limit: '1.5' },
+  { limit: '' },
+  { limit: ['1', '2'] },
+]
 
 // Event maps give both implementations one typed source for command/notification arguments.
 type BonusCommandArgs<E extends keyof BonusClientToServerEvents> = Parameters<BonusClientToServerEvents[E]>[0]
