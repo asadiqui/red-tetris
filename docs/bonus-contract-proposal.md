@@ -21,10 +21,10 @@
 
 ### Identity and persistence
 
-- Store one result per player per completed round, keyed idempotently by `(roundId, playerId)`. Keep `playerName` as the displayed label. Duplicate names remain separate records.
+- Store one result per player per completed round, keyed idempotently by `(roundId, playerId)`. Keep all players, including zero-score players, for each retained round. Keep the ten most recently completed rounds as whole groups (at most 50 records under the five-player room cap); evict older rounds in full. If completion times tie, retain by ascending `roundId`. This bounds the JSON file and in-process store while matching the leaderboard's maximum limit of 50.
 - Do not treat the URL player name or server-generated in-memory `playerId` as an authenticated account. The leaderboard is an unverified, casual high-score board; a player can impersonate a displayed name or submit plausible game events under the mandatory protocol's trust model.
 - Persist completed-round scores in one local JSON file, with the path configurable by `RED_TETRIS_SCORE_FILE` and a default under `server/data/`. Serialize writes in the single server process and replace the file atomically. Keep the data file ignored by Git. Do not add a database dependency or account system for this project-scale bonus. The file survives a process restart only when that path remains on the same durable filesystem; a fresh ephemeral container needs a mounted persistent volume if scores must survive container replacement.
-- Save a player's result once when the room emits `game:over`, including zero scores and results for players eliminated by top-out or disconnect. If persistence fails, keep the in-memory round result, log the failure, and do not claim that it was persisted; mandatory game-over behavior still completes.
+- Enqueue every player's result when a round ends, including zero scores and results for players eliminated by top-out or disconnect. Do not await the write before emitting mandatory `game:over`. If persistence fails or stalls, keep the result in process memory, log failures, and do not claim that it was durably persisted; mandatory lifecycle behavior still completes immediately.
 - Store completed runs, not a lifetime aggregate by name. This avoids pretending that an unauthenticated display name identifies one person across sessions.
 
 ### Leaderboard query

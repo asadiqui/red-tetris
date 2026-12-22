@@ -271,11 +271,15 @@ Each round starts with zero scores, including a restart. These values describe t
 
 ### 9.2 Completed-round persistence
 
-Persist one result per player per completed round, keyed by `(roundId, playerId)`. Keep the player-entered `playerName` as a display label; duplicate names are distinct players. The URL name and in-memory player ID are not authenticated identities. The leaderboard is a casual, unverified high-score board under the existing client-report trust model.
+Persist one result per player per completed round, keyed by `(roundId, playerId)`. Keep every player's result, including zero scores, for each retained round. To bound memory and file growth, retain the ten most recently completed rounds as complete groups; with the existing five-player room limit, this holds at most 50 player-round records. If rounds have the same completion time, retain them by ascending `roundId`. Older rounds may be evicted in full. This retention limit matches the leaderboard's maximum `limit` of 50.
+
+Both teammates agreed during PR #41 review to add a bounded history policy; this is the selected retention limit.
+
+Keep the player-entered `playerName` as a display label; duplicate names are distinct players. The URL name and in-memory player ID are not authenticated identities. The leaderboard is a casual, unverified high-score board under the existing client-report trust model.
 
 Use one local JSON file, configured by `RED_TETRIS_SCORE_FILE` and defaulting to `server/data/scores.json`. Serialize writes in the single server process and replace the file atomically. No database, account system, or multi-process guarantee is part of this contract. Persistence survives a process restart only if the configured path remains on the same durable filesystem; replacing an ephemeral container requires a mounted persistent volume, which this project does not assume.
 
-When `game:over` is emitted, record every player who was in that round, including players who scored zero or were removed after top-out/disconnect. Recording is idempotent. If storage fails, retain the round result in process memory, log the failure, and still complete mandatory `game:over`; do not claim that the result was persisted. A persistence failure must not alter the winner or suppress mandatory lifecycle notifications.
+When a round ends, enqueue a record for every player who was in it, including players who scored zero or were removed after top-out/disconnect. Recording is idempotent. Do not wait for persistence before emitting mandatory `game:over`. If storage fails, retain the result in process memory and log the failure; do not claim that the result was persisted. A failed or stalled write must not alter the winner, delay acknowledgements, or suppress lifecycle notifications.
 
 ### 9.3 Leaderboard HTTP contract
 

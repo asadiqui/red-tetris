@@ -15,7 +15,7 @@ import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
-import { JsonScoreStore, type CompletedRoundScore } from './bonus/score-store.js'
+import type { CompletedRoundScore, ScoreStore } from './bonus/score-store.js'
 
 export type RuntimeClientEvents = BonusScoreClientToServerEvents
 export type RuntimeServerEvents = BonusScoreServerToClientEvents
@@ -71,7 +71,7 @@ function validateRequestId(payload: unknown): asserts payload is { requestId: st
 /** Registers room membership transport handlers while keeping room state in Game. */
 export function registerRoomHandlers(
   io: Server<RuntimeClientEvents, RuntimeServerEvents>,
-  scoreStore: JsonScoreStore,
+  scoreStore: ScoreStore,
   createPlayerId: () => string,
   createRoundId: () => string = randomUUID,
   pickPieceType: PieceTypePicker = randomPieceType,
@@ -173,7 +173,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const departure = game.removePlayer(player.playerId)
         memberships.delete(socket.id)
-        const gameOver = await finishRoundIfEnded(game, scoreStore)
+        const gameOver = finishRoundIfEnded(game, scoreStore)
         await socket.leave(transportRoom(game.room))
         if (game.players.length === 0) games.delete(game.room)
         io.to(transportRoom(game.room)).emit('room:playerLeft', {
@@ -420,13 +420,13 @@ export function registerRoomHandlers(
           ...player.toSummary(),
           reason: 'top_out',
         })
-        const gameOver = await finishRoundIfEnded(game, scoreStore, true)
+        const gameOver = finishRoundIfEnded(game, scoreStore, true)
         if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: {} }
       })
     })
 
-    socket.on('disconnect', async () => {
+    socket.on('disconnect', () => {
       const membership = memberships.get(socket.id)
       if (!membership) return
       const { game, player } = membership
@@ -441,7 +441,7 @@ export function registerRoomHandlers(
       if (departure.hostChanged && departure.host) {
         io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
       }
-      const gameOver = await finishRoundIfEnded(game, scoreStore)
+      const gameOver = finishRoundIfEnded(game, scoreStore)
       if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
     })
   })
@@ -461,7 +461,7 @@ function beginScoreRound(game: Game): void {
   })
 }
 
-async function finishRoundIfEnded(game: Game, scoreStore: JsonScoreStore, soloTopOut = false): Promise<GameOverPayload | null> {
+function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = false): GameOverPayload | null {
   const roundId = game.roundId
   if (game.phase !== 'running' || roundId === null) return null
   const activePlayers = game.players.filter((player) => player.active)
@@ -486,11 +486,11 @@ async function finishRoundIfEnded(game: Game, scoreStore: JsonScoreStore, soloTo
       completedAt,
       mode: 'classic',
     }))
-    try {
-      await scoreStore.recordCompletedRound(entries)
-    } catch (error) {
-      process.stderr.write(`Failed to persist completed round scores: ${error instanceof Error ? error.message : String(error)}\n`)
-    }
+    void Promise.resolve()
+      .then(() => scoreStore.recordCompletedRound(entries))
+      .catch((error: unknown) => {
+        process.stderr.write(`Failed to persist completed round scores: ${error instanceof Error ? error.message : String(error)}\n`)
+      })
   }
   return reason === 'last_player'
     ? { roundId, reason, winner: activePlayers[0].toSummary() }

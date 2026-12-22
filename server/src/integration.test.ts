@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join as joinPath } from "node:path";
 import {
@@ -412,5 +412,58 @@ describe("frozen protocol integration fixtures", () => {
     const restartedData = dataOf(restarted);
     expect(await restartedNotification).toEqual(restartedData);
     expect(restartedData.roundId).not.toBe(startedData.roundId);
+  });
+});
+
+describe("createGameServer default score storage", () => {
+  let currentServer: ReturnType<typeof createGameServer> | undefined;
+  let client: TestClient | undefined;
+  let directory: string | undefined;
+
+  afterEach(async () => {
+    client?.disconnect();
+    client = undefined;
+    if (currentServer) {
+      const server = currentServer;
+      currentServer = undefined;
+      await new Promise<void>((resolve) => server.io.close(() => resolve()));
+    }
+    if (directory) {
+      const currentDirectory = directory;
+      directory = undefined;
+      await rm(currentDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps the embeddable server factory in memory by default", async () => {
+    directory = await mkdtemp(joinPath(tmpdir(), "red-tetris-default-store-"));
+    const configuredScorePath = joinPath(directory, "scores.json");
+    const previousScorePath = process.env.RED_TETRIS_SCORE_FILE;
+    process.env.RED_TETRIS_SCORE_FILE = configuredScorePath;
+
+    try {
+      currentServer = createGameServer(
+        () => "default-store-player",
+        () => "default-store-round",
+      );
+      await new Promise<void>((resolve, reject) => {
+        currentServer!.httpServer.once("error", reject);
+        currentServer!.httpServer.listen(0, "127.0.0.1", resolve);
+      });
+      const address = currentServer.httpServer.address();
+      if (!address || typeof address === "string")
+        throw new Error("Expected TCP listener");
+      client = await connect(`http://127.0.0.1:${address.port}`);
+      expect(await join(client, "default-store-join", "default-store", "Alice")).toMatchObject({ ok: true });
+      const over = listen(client, "game:over");
+      const started = await start(client, "default-store-start");
+      const roundId = dataOf(started).roundId;
+      expect(await topOut(client, "default-store-topout", "default-store-topout-event", roundId)).toMatchObject({ ok: true });
+      await expect(over).resolves.toMatchObject({ roundId, reason: "solo_top_out" });
+      await expect(readFile(configuredScorePath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      if (previousScorePath === undefined) delete process.env.RED_TETRIS_SCORE_FILE;
+      else process.env.RED_TETRIS_SCORE_FILE = previousScorePath;
+    }
   });
 });

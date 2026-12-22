@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
@@ -22,7 +22,7 @@ import type {
 } from '@red-tetris/shared'
 import { createGameServer } from './index.js'
 import { MAX_CACHED_COMMANDS_PER_SOCKET, MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND } from './rooms.js'
-import { JsonScoreStore } from './bonus/score-store.js'
+import { JsonScoreStore, type ScoreStore } from './bonus/score-store.js'
 
 type TestClient = ClientSocket<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>
 
@@ -90,7 +90,7 @@ describe('Socket.IO room membership', () => {
   let currentServer: ReturnType<typeof createGameServer> | undefined
   let baseUrl: string
   let scoreDirectory: string | undefined
-  let activeScoreStore: JsonScoreStore | undefined
+  let activeScoreStore: ScoreStore | undefined
 
   afterEach(async () => {
     clients.splice(0).forEach((client) => client.disconnect())
@@ -107,13 +107,13 @@ describe('Socket.IO room membership', () => {
     }
   })
 
-  async function setup(scoreFileIsDirectory = false) {
+  async function setup(scoreFileIsDirectory = false, providedScoreStore?: ScoreStore) {
     scoreDirectory = await mkdtemp(joinPath(tmpdir(), 'red-tetris-room-scores-'))
     let id = 0
     let round = 0
     const pieceTypes = ['O', 'I', 'J', 'L', 'S', 'T', 'Z'] as const
     let piece = 0
-    activeScoreStore = new JsonScoreStore(scoreFileIsDirectory ? scoreDirectory : joinPath(scoreDirectory, 'scores.json'))
+    activeScoreStore = providedScoreStore ?? new JsonScoreStore(scoreFileIsDirectory ? scoreDirectory : joinPath(scoreDirectory, 'scores.json'))
     currentServer = createGameServer(
       () => `server-player-${++id}`,
       () => `round-${++round}`,
@@ -801,6 +801,9 @@ describe('Socket.IO room membership', () => {
 
     const scoreUpdate = listen<ScoreUpdatedPayload>(guest, 'score:updated')
     const scoreUpdateForSender = listen<ScoreUpdatedPayload>(host, 'score:updated')
+    const otherRoom = await client()
+    await join(otherRoom, 'other-room-join', 'unrelated-room', 'Carol')
+    const noCrossRoomScore = expectNoEvent(otherRoom, 'score:updated')
     expect(await reportLines(host, 'score-clear-first', started.data.roundId, 'score-event-first', 2))
       .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
     expect(await scoreUpdate).toEqual({
@@ -822,6 +825,7 @@ describe('Socket.IO room membership', () => {
     const noDuplicatePenalty = expectNoEvent(guest, 'penalty:received')
     expect(await reportLines(host, 'score-clear-retry', started.data.roundId, 'score-event-first', 4))
       .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    expect(await noCrossRoomScore).toBe(true)
     expect(await noDuplicateScore).toBe(true)
     expect(await noDuplicatePenalty).toBe(true)
     expect(await reportLines(host, 'score-invalid-count', started.data.roundId, 'score-event-invalid', 5))
@@ -852,6 +856,28 @@ describe('Socket.IO room membership', () => {
     const over = listen<GameOverPayload>(guest, 'game:over')
     host.disconnect()
     expect(await over).toMatchObject({ roundId: started.data.roundId, reason: 'last_player', winner: { playerName: 'Guest' } })
+    await activeScoreStore!.flush()
+  })
+
+  it('emits mandatory game-over without waiting for a score store that never settles', async () => {
+    const neverSettlingStore: ScoreStore = {
+      recordCompletedRound: vi.fn(() => new Promise<void>(() => {})),
+      readAll: async () => [],
+      flush: async () => {},
+    }
+    await setup(false, neverSettlingStore)
+    const host = await client()
+    const guest = await client()
+    await join(host, 'hung-store-host-join', 'hung-store', 'Host')
+    await join(guest, 'hung-store-guest-join', 'hung-store', 'Guest')
+    const started = await start(host, 'hung-store-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+    const over = listen<GameOverPayload>(guest, 'game:over')
+
+    host.disconnect()
+
+    expect(await over).toMatchObject({ roundId: started.data.roundId, reason: 'last_player', winner: { playerName: 'Guest' } })
+    expect(neverSettlingStore.recordCompletedRound).toHaveBeenCalledOnce()
   })
 
   it('persists zero and scored results for players eliminated by top-out', async () => {

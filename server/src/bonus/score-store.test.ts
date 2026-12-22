@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { JsonScoreStore, type CompletedRoundScore } from './score-store.js'
+import { InMemoryScoreStore, JsonScoreStore, MAX_RETAINED_SCORE_ROUNDS, type CompletedRoundScore } from './score-store.js'
 
 describe('JSON completed-round score store', () => {
   let directory: string | undefined
@@ -44,6 +44,66 @@ describe('JSON completed-round score store', () => {
     const store = await storeAt()
     await store.recordCompletedRound([])
     expect(await store.readAll()).toEqual([])
+  })
+
+  it('keeps every player from the ten most recently completed rounds', async () => {
+    const store = await storeAt()
+    const entries = Array.from({ length: MAX_RETAINED_SCORE_ROUNDS + 1 }, (_, roundIndex) =>
+      Array.from({ length: 5 }, (_, playerIndex): CompletedRoundScore => ({
+        roundId: `round-${String(roundIndex + 1).padStart(2, '0')}`,
+        playerId: `player-${playerIndex + 1}`,
+        playerName: `Player ${playerIndex + 1}`,
+        score: playerIndex === 0 ? 100 * (roundIndex + 1) : 0,
+        completedAt: `2026-12-${String(roundIndex + 1).padStart(2, '0')}T12:00:00.000Z`,
+        mode: 'classic',
+      })),
+    ).flat()
+
+    await store.recordCompletedRound(entries)
+
+    const retained = await store.readAll()
+    expect(new Set(retained.map((entry) => entry.roundId))).toEqual(
+      new Set(Array.from({ length: MAX_RETAINED_SCORE_ROUNDS }, (_, index) => `round-${String(index + 2).padStart(2, '0')}`)),
+    )
+    expect(retained).toHaveLength(MAX_RETAINED_SCORE_ROUNDS * 5)
+    expect(retained.filter((entry) => entry.roundId === 'round-11')).toHaveLength(5)
+    expect(JSON.parse(await readFile(store.filePath, 'utf8')).entries).toHaveLength(MAX_RETAINED_SCORE_ROUNDS * 5)
+  })
+
+  it('applies the same round-retention bound to the in-memory server store', async () => {
+    const store = new InMemoryScoreStore()
+    for (let roundIndex = 0; roundIndex <= MAX_RETAINED_SCORE_ROUNDS; roundIndex += 1) {
+      await store.recordCompletedRound([{
+        roundId: `memory-round-${roundIndex}`,
+        playerId: 'player-1',
+        playerName: 'Alice',
+        score: roundIndex,
+        completedAt: `2026-12-${String(roundIndex + 1).padStart(2, '0')}T12:00:00.000Z`,
+        mode: 'classic',
+      }])
+    }
+
+    const retained = await store.readAll()
+    expect(retained).toHaveLength(MAX_RETAINED_SCORE_ROUNDS)
+    expect(retained.map((entry) => entry.roundId)).not.toContain('memory-round-0')
+  })
+
+  it('trims an older oversized score file when loading it', async () => {
+    const store = await storeAt()
+    const entries = Array.from({ length: MAX_RETAINED_SCORE_ROUNDS + 1 }, (_, roundIndex) =>
+      Array.from({ length: 5 }, (_, playerIndex): CompletedRoundScore => ({
+        roundId: `legacy-round-${roundIndex}`,
+        playerId: `player-${playerIndex}`,
+        playerName: `Player ${playerIndex}`,
+        score: playerIndex,
+        completedAt: `2026-11-${String(roundIndex + 1).padStart(2, '0')}T12:00:00.000Z`,
+        mode: 'classic',
+      })),
+    ).flat()
+    await writeFile(store.filePath, JSON.stringify({ version: 1, entries }), 'utf8')
+
+    expect(await store.readAll()).toHaveLength(MAX_RETAINED_SCORE_ROUNDS * 5)
+    expect(JSON.parse(await readFile(store.filePath, 'utf8')).entries).toHaveLength(MAX_RETAINED_SCORE_ROUNDS * 5)
   })
 
   it('rejects malformed persisted data and retains the completed result in process memory', async () => {
