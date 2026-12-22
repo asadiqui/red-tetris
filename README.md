@@ -6,7 +6,7 @@ Red Tetris is a two-person, browser-based multiplayer Tetris project. The offici
 
 The repository uses npm workspaces for the client, server, and shared protocol package. The React/Vite client is owned by Teammate B. The Node server serves the production SPA and its built static assets, provides a health endpoint, and handles Socket.IO room, lifecycle, piece, spectrum, and penalty events.
 
-The frozen client/server event contract remains in docs/protocol.md. It was preserved without changes during the reset.
+The frozen client/server event contract is in docs/protocol.md. Mandatory behavior is in sections 1–8; the jointly accepted bonus contract is in section 9.
 
 ## Architecture
 
@@ -46,6 +46,12 @@ Opaque server identifiers are limited to 1–64 characters. To preserve the prot
 ## Server spectrum and penalties
 
 The server validates ten spectrum heights in the 0–20 range and relays only newer per-player, per-round updates to the sender's room peers. It trusts the client's board and spectrum calculations. For `game:linesCleared`, it computes `max(0, count - 1)` and sends `penalty:received` only to active opponents; the client applies those rows. The frozen payloads and error rules are in `docs/protocol.md` sections 5.4–5.5.
+
+## Bonus score persistence
+
+Bonus scoring and completed-round JSON persistence follow section 9 of `docs/protocol.md`. Accepted line clears award 100, 300, 500, or 800 points for one through four lines; `score:updated` is room-scoped. At `game:over`, the server records one result per player and round, including zero-score and disconnected/eliminated players. Display names are not authenticated identities, so these results are casual high scores rather than verified rankings.
+
+The JSON file defaults to `server/data/scores.json`, which is ignored by Git. Set `RED_TETRIS_SCORE_FILE` in the server process environment to use another path. Writes are serialized and atomically replace the file in the single server process. Keeping scores across restarts requires the path to remain on the same durable filesystem; a replaceable container needs a mounted volume. The leaderboard endpoint and mode-selection handlers are planned for later bonus steps.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 

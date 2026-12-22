@@ -1,6 +1,6 @@
-# Red Tetris Bonus Contract Proposal
+# Red Tetris Bonus Contract Decisions
 
-**Status: proposal for joint review.** This document does not change the frozen mandatory protocol. Teammate A and Teammate B must agree to the choices below before Bonus A2–A4 begin. Once accepted, move the accepted wire additions into a clearly marked bonus section of `docs/protocol.md`, update `shared/` types and fixtures, and link back here for the rationale. Keep all bonus behavior disabled by default.
+**Status: accepted by both teammates in PR #33 and frozen on 2026-12-22.** The wire contract is recorded in the bonus-only section of `docs/protocol.md`; this document retains the rationale and detailed fixtures. Mandatory protocol sections 1–8 remain unchanged. Implement bonus behavior only in its planned steps and keep classic defaults intact.
 
 ## Sources and boundaries
 
@@ -45,7 +45,7 @@ This makes the mode visible before the round starts, so players can see the host
 
 ## Proposed bonus wire additions
 
-These shapes are proposals only. Existing mandatory payloads remain valid without a mode.
+These shapes extend the frozen contract for bonus behavior. Existing mandatory payloads remain valid without a mode.
 
 ```ts
 type BonusMode = 'classic' | 'increased_gravity'
@@ -104,7 +104,7 @@ interface LeaderboardQuery {
 }
 ```
 
-`shared/src/protocol.ts` currently exposes these proposals through `BonusClientToServerEvents` and `BonusServerToClientEvents`. The mandatory event maps remain unchanged. The score acknowledgement extension preserves `penaltyCount`, adds `scoreAwarded` and `totalScore`, and replays those original values for an identical idempotent retry as defined above. The bonus types and compile-time fixtures are for joint review only; they do not freeze these additions or authorize runtime implementation. After agreement, move the accepted contract into a bonus-only section of `docs/protocol.md` and retain positive and negative fixtures.
+`shared/src/protocol.ts` exposes these additions through separate bonus event maps. The mandatory event maps remain unchanged. The score acknowledgement extension preserves `penaltyCount`, adds `scoreAwarded` and `totalScore`, and replays those original values for an idempotent retry. Positive and negative compile-time fixtures remain alongside the shared types.
 
 ### Example fixtures
 
@@ -153,7 +153,7 @@ Invalid limit examples are `0`, `51`, `-1`, `abc`, `1.5`, and the empty string. 
 
 The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, the four score awards, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. The negative file checks unsupported/missing mode fields and incomplete score payloads. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests for later bonus steps.
 
-## Contract fixtures required before implementation
+## Agreed contract fixtures
 
 1. **Completed multiplayer round:** clear counts 1, 2, 3, and 4 award 100, 300, 500, and 800 respectively; the same events route mandatory penalties as before; each player receives the correct running score, and completed results persist.
 2. **Invalid clear and duplicate:** malformed/out-of-range counts change no score; repeating an accepted event ID leaves the score unchanged and replays its original result.
@@ -168,6 +168,6 @@ The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; r
 - Teammate B agreed to the score acknowledgement retaining `penaltyCount` and adding `scoreAwarded` and `totalScore`, with `score:updated` sent to every room member. The leaderboard order is score descending, `completedAt` ascending, `roundId` ascending, then `playerId` ascending; `limit` is 1–50, default 10.
 - Teammate B agreed to `increased_gravity` at 250 ms as the only first bonus mode, with `classic` as default.
 - Teammate B agreed to local JSON persistence with no authentication or multi-process guarantees. It survives a process restart only when the configured file remains on the same durable filesystem. It will not survive replacement by a fresh ephemeral container unless deployment mounts persistent storage at the configured path; this project does not assume such a volume exists.
-- `/leaderboard.json` and lobby-visible host mode selection are the updated proposal choices. Concrete shared types and compile-time fixtures are now available in `shared/` for joint review. They remain proposals until both teammates approve them; no runtime bonus feature is implemented here.
+- `/leaderboard.json` and lobby-visible host mode selection are the accepted choices. Concrete shared types and compile-time fixtures are available in `shared/`; implementation is staged across the bonus steps.
 
 Do not resolve these by changing the frozen mandatory protocol. Record any accepted alternative here and update all types, fixtures, and both implementation plans together.

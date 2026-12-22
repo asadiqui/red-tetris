@@ -1,36 +1,40 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import {
   io as createClient,
   type Socket as ClientSocket,
 } from "socket.io-client";
 import type {
   Ack,
-  ClientToServerEvents,
+  BonusScoreClientToServerEvents,
+  BonusScoreServerToClientEvents,
   GameRoundData,
   LinesClearedData,
   PieceRequestData,
   PlayerEliminatedPayload,
   RoomJoinData,
   Spectrum,
-  ServerToClientEvents,
   SpectrumUpdateData,
   TopOutData,
 } from "@red-tetris/shared";
 import { createGameServer } from "./index.js";
+import { JsonScoreStore } from "./bonus/score-store.js";
 
-type TestClient = ClientSocket<ServerToClientEvents, ClientToServerEvents>;
+type TestClient = ClientSocket<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>;
 
-function listen<K extends keyof ServerToClientEvents>(
+function listen<K extends keyof BonusScoreServerToClientEvents>(
   socket: TestClient,
   event: K,
 ) {
-  return new Promise<Parameters<ServerToClientEvents[K]>[0]>(
+  return new Promise<Parameters<BonusScoreServerToClientEvents[K]>[0]>(
     (resolve, reject) => {
       const timer = setTimeout(
         () => reject(new Error(`Timed out waiting for ${String(event)}`)),
         2_000,
       );
-      const listener = (payload: Parameters<ServerToClientEvents[K]>[0]) => {
+      const listener = (payload: Parameters<BonusScoreServerToClientEvents[K]>[0]) => {
         clearTimeout(timer);
         resolve(payload);
       };
@@ -39,7 +43,7 @@ function listen<K extends keyof ServerToClientEvents>(
   );
 }
 
-function watchEvent<K extends keyof ServerToClientEvents>(
+function watchEvent<K extends keyof BonusScoreServerToClientEvents>(
   socket: TestClient,
   event: K,
 ) {
@@ -150,6 +154,8 @@ const topOut = (
 describe("frozen protocol integration fixtures", () => {
   let clients: TestClient[] = [];
   let currentServer: ReturnType<typeof createGameServer> | undefined;
+  let scoreDirectory: string | undefined;
+  let activeScoreStore: JsonScoreStore | undefined;
 
   afterEach(async () => {
     clients.splice(0).forEach((client) => client.disconnect());
@@ -158,17 +164,27 @@ describe("frozen protocol integration fixtures", () => {
       currentServer = undefined;
       await new Promise<void>((resolve) => server.io.close(() => resolve()));
     }
+    await activeScoreStore?.flush();
+    if (scoreDirectory) {
+      const directory = scoreDirectory;
+      scoreDirectory = undefined;
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   async function setup() {
+    scoreDirectory = await mkdtemp(joinPath(tmpdir(), "red-tetris-integration-scores-"));
     let playerNumber = 0;
     let roundNumber = 0;
     const sequence = ["O", "I", "J", "L", "S", "T", "Z"] as const;
     let pieceNumber = 0;
+    activeScoreStore = new JsonScoreStore(joinPath(scoreDirectory, "scores.json"));
     currentServer = createGameServer(
       () => `fixture-player-${++playerNumber}`,
       () => `fixture-round-${++roundNumber}`,
       () => sequence[pieceNumber++ % sequence.length],
+      undefined,
+      activeScoreStore,
     );
     await new Promise<void>((resolve, reject) => {
       currentServer!.httpServer.once("error", reject);
@@ -283,7 +299,7 @@ describe("frozen protocol integration fixtures", () => {
         redRound.roundId,
         1,
       ),
-    ).toEqual({ ok: true, data: { penaltyCount: 0 } });
+    ).toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } });
     expect(await noPenaltyOnOneLine.wait()).toBe(false);
     const penaltyForCharlie = listen(charlie, "penalty:received");
     const blueSawPenalty = watchEvent(dana, "penalty:received");
@@ -295,7 +311,7 @@ describe("frozen protocol integration fixtures", () => {
         redRound.roundId,
         2,
       ),
-    ).toEqual({ ok: true, data: { penaltyCount: 1 } });
+    ).toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 } });
     expect(await penaltyForCharlie).toEqual({
       roundId: redRound.roundId,
       fromPlayerId: bobData.player.playerId,

@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 
+# Persistent bonus score data
+server/data/*.json
+
 # Package dependencies
 node_modules/
 **/node_modules/

@@ -1,23 +1,30 @@
 import type {
   Ack,
   AckFailure,
-  ClientToServerEvents,
+  BonusLinesClearedData,
+  BonusScoreClientToServerEvents,
+  BonusScoreServerToClientEvents,
   GameOverPayload,
   LineClearCount,
   PieceRequestData,
   PieceType,
   Spectrum,
   RoomJoinData,
-  ServerToClientEvents,
 } from '@red-tetris/shared'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
+import { JsonScoreStore, type CompletedRoundScore } from './bonus/score-store.js'
 
-type ServerSocket = Socket<ClientToServerEvents, ServerToClientEvents>
+export type RuntimeClientEvents = BonusScoreClientToServerEvents
+export type RuntimeServerEvents = BonusScoreServerToClientEvents
+type ServerSocket = Socket<RuntimeClientEvents, RuntimeServerEvents>
 type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
+type AcceptedLineClear = { result: BonusLinesClearedData }
+type PlayerRoundScore = { playerId: string; playerName: string; score: number }
+type RoundScoreState = { roundId: string; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
 
 export type PieceTypePicker = () => PieceType
 
@@ -28,6 +35,8 @@ const MAX_PIECES_PER_ROUND = 4096
 export const MAX_CACHED_COMMANDS_PER_SOCKET = 16_384
 export const MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND = 4096
 const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
+const roundScores = new WeakMap<Game, RoundScoreState>()
+const SCORE_AWARDS: Readonly<Record<1 | 2 | 3 | 4, number>> = { 1: 100, 2: 300, 3: 500, 4: 800 }
 
 function randomPieceType(): PieceType {
   return PIECE_TYPES[randomInt(PIECE_TYPES.length)]
@@ -61,7 +70,8 @@ function validateRequestId(payload: unknown): asserts payload is { requestId: st
 
 /** Registers room membership transport handlers while keeping room state in Game. */
 export function registerRoomHandlers(
-  io: Server<ClientToServerEvents, ServerToClientEvents>,
+  io: Server<RuntimeClientEvents, RuntimeServerEvents>,
+  scoreStore: JsonScoreStore,
   createPlayerId: () => string,
   createRoundId: () => string = randomUUID,
   pickPieceType: PieceTypePicker = randomPieceType,
@@ -69,7 +79,6 @@ export function registerRoomHandlers(
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
   const spectrumSequences = new WeakMap<Game, Map<string, number>>()
-  const lineClearPenaltyCounts = new WeakMap<Game, Map<string, Map<string, number>>>()
 
   io.on('connection', (socket: ServerSocket) => {
     const requests = new Map<string, RequestCacheEntry>()
@@ -164,7 +173,7 @@ export function registerRoomHandlers(
         const { game, player } = membership
         const departure = game.removePlayer(player.playerId)
         memberships.delete(socket.id)
-        const gameOver = finishRoundIfEnded(game)
+        const gameOver = await finishRoundIfEnded(game, scoreStore)
         await socket.leave(transportRoom(game.room))
         if (game.players.length === 0) games.delete(game.room)
         io.to(transportRoom(game.room)).emit('room:playerLeft', {
@@ -188,8 +197,8 @@ export function registerRoomHandlers(
         const roundId = createRoundId()
         game.startRound(player.playerId, roundId)
         spectrumSequences.set(game, new Map())
-        lineClearPenaltyCounts.set(game, new Map())
         topOutEventIds.set(game, new Map())
+        beginScoreRound(game)
         const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
         io.to(transportRoom(game.room)).emit('game:started', data)
         return { ok: true, data }
@@ -204,8 +213,8 @@ export function registerRoomHandlers(
         const roundId = createRoundId()
         game.restartRound(player.playerId, roundId)
         spectrumSequences.set(game, new Map())
-        lineClearPenaltyCounts.set(game, new Map())
         topOutEventIds.set(game, new Map())
+        beginScoreRound(game)
         const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
         io.to(transportRoom(game.room)).emit('game:restarted', data)
         return { ok: true, data }
@@ -323,31 +332,41 @@ export function registerRoomHandlers(
         if (!Number.isInteger(payload.count) || payload.count < 1 || payload.count > 4) {
           throw new DomainError('INVALID_LINE_COUNT', 'Cleared line count must be an integer from 1 through 4')
         }
-        const eventResults = lineClearPenaltyCounts.get(game) ?? new Map<string, Map<string, number>>()
-        const playerEvents = eventResults.get(player.playerId) ?? new Map<string, number>()
+        const scoreState = roundScores.get(game)
+        const playerEvents = scoreState?.roundId === payload.roundId
+          ? scoreState.events.get(player.playerId) ?? new Map<string, AcceptedLineClear>()
+          : undefined
         if (game.phase !== 'running' || game.roundId === null) {
-          const previousPenaltyCount = game.roundId === payload.roundId ? playerEvents.get(payload.eventId) : undefined
-          if (previousPenaltyCount !== undefined) {
-            return { ok: true, data: { penaltyCount: previousPenaltyCount } }
+          const previous = game.roundId === payload.roundId ? playerEvents?.get(payload.eventId) : undefined
+          if (previous) {
+            return { ok: true, data: previous.result }
           }
           throw new DomainError('GAME_NOT_RUNNING', 'Lines can only be reported during a running round')
         }
         if (game.roundId !== payload.roundId) {
           throw new DomainError('ROUND_MISMATCH', 'Line clear belongs to a different round')
         }
-        const previousPenaltyCount = playerEvents.get(payload.eventId)
-        if (previousPenaltyCount !== undefined) {
-          return { ok: true, data: { penaltyCount: previousPenaltyCount } }
+        if (!scoreState || !playerEvents) {
+          throw new DomainError('ROUND_MISMATCH', 'Line clear belongs to a different round')
+        }
+        const previous = playerEvents.get(payload.eventId)
+        if (previous) {
+          return { ok: true, data: previous.result }
         }
         if (!player.active) throw new DomainError('PLAYER_NOT_ACTIVE', 'Eliminated players cannot report line clears')
         if (playerEvents.size >= MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND) {
           throw new DomainError('BAD_REQUEST', 'Per-player line-clear event limit reached for this round')
         }
 
-        const penaltyCount = Math.max(0, (payload.count as LineClearCount) - 1)
-        playerEvents.set(payload.eventId, penaltyCount)
-        eventResults.set(player.playerId, playerEvents)
-        lineClearPenaltyCounts.set(game, eventResults)
+        const count = payload.count as LineClearCount
+        const penaltyCount = Math.max(0, count - 1)
+        const scoreAwarded = SCORE_AWARDS[count]
+        const playerScore = scoreState.players.get(player.playerId)
+        if (!playerScore) throw new DomainError('BAD_REQUEST', 'Player was not part of this round')
+        playerScore.score += scoreAwarded
+        const result = { penaltyCount, scoreAwarded, totalScore: playerScore.score }
+        playerEvents.set(payload.eventId, { result })
+        scoreState.events.set(player.playerId, playerEvents)
         if (penaltyCount > 0) {
           for (const [socketId, recipient] of memberships) {
             if (recipient.game !== game || !recipient.player.active || recipient.player === player) continue
@@ -359,7 +378,14 @@ export function registerRoomHandlers(
             })
           }
         }
-        return { ok: true, data: { penaltyCount } }
+        io.to(transportRoom(game.room)).emit('score:updated', {
+          roundId: payload.roundId,
+          playerId: player.playerId,
+          playerName: player.playerName,
+          scoreAwarded,
+          totalScore: playerScore.score,
+        })
+        return { ok: true, data: result }
       })
     })
 
@@ -394,13 +420,13 @@ export function registerRoomHandlers(
           ...player.toSummary(),
           reason: 'top_out',
         })
-        const gameOver = finishRoundIfEnded(game, true)
+        const gameOver = await finishRoundIfEnded(game, scoreStore, true)
         if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: {} }
       })
     })
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', async () => {
       const membership = memberships.get(socket.id)
       if (!membership) return
       const { game, player } = membership
@@ -415,13 +441,27 @@ export function registerRoomHandlers(
       if (departure.hostChanged && departure.host) {
         io.to(transportRoom(game.room)).emit('room:hostChanged', departure.host.toSummary())
       }
-      const gameOver = finishRoundIfEnded(game)
+      const gameOver = await finishRoundIfEnded(game, scoreStore)
       if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
     })
   })
 }
 
-function finishRoundIfEnded(game: Game, soloTopOut = false): GameOverPayload | null {
+function beginScoreRound(game: Game): void {
+  if (game.roundId === null) throw new Error('Cannot initialize scores without a current round')
+  roundScores.set(game, {
+    roundId: game.roundId,
+    players: new Map(game.players.map((player) => [player.playerId, {
+      playerId: player.playerId,
+      playerName: player.playerName,
+      score: 0,
+    }])),
+    events: new Map(),
+    persisted: false,
+  })
+}
+
+async function finishRoundIfEnded(game: Game, scoreStore: JsonScoreStore, soloTopOut = false): Promise<GameOverPayload | null> {
   const roundId = game.roundId
   if (game.phase !== 'running' || roundId === null) return null
   const activePlayers = game.players.filter((player) => player.active)
@@ -434,6 +474,24 @@ function finishRoundIfEnded(game: Game, soloTopOut = false): GameOverPayload | n
       : 'no_active_players'
   const winnerId = reason === 'last_player' ? activePlayers[0].playerId : null
   game.finishRound(reason, winnerId)
+  const scoreState = roundScores.get(game)
+  if (scoreState && !scoreState.persisted) {
+    scoreState.persisted = true
+    const completedAt = new Date().toISOString()
+    const entries: CompletedRoundScore[] = [...scoreState.players.values()].map((player) => ({
+      roundId,
+      playerId: player.playerId,
+      playerName: player.playerName,
+      score: player.score,
+      completedAt,
+      mode: 'classic',
+    }))
+    try {
+      await scoreStore.recordCompletedRound(entries)
+    } catch (error) {
+      process.stderr.write(`Failed to persist completed round scores: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
+  }
   return reason === 'last_player'
     ? { roundId, reason, winner: activePlayers[0].toSummary() }
     : { roundId, reason, winner: null }
