@@ -1,9 +1,8 @@
 import { useSelector } from 'react-redux'
+import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
-import { CyberFrame } from '../components/CyberFrame'
 import { NextPiece } from '../components/NextPiece'
-import { Opponents } from '../components/Opponents'
 import type { PieceSource } from '../game/pieceSource'
 import { useGameLoop } from '../game/useGameLoop'
 import { selectNextPieceType, selectOpponents, selectVisibleBoard } from '../store/selectors'
@@ -32,17 +31,12 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
           You are out. Waiting for the round to end.
         </p>
       )}
-      <div className="flex w-full flex-wrap items-start justify-center gap-4">
-        <Board board={board} />
-        <div className="flex w-52 flex-col gap-4">
-          <CyberFrame size="small" innerClassName="p-4">
-            <NextPiece type={nextPiece} />
-          </CyberFrame>
-          <CyberFrame size="small" innerClassName="p-4">
-            <Opponents opponents={opponents} roundRunning />
-          </CyberFrame>
-        </div>
-      </div>
+      <Arena
+        board={<Board board={board} />}
+        next={<NextPiece type={nextPiece} />}
+        opponents={opponents}
+        roundRunning
+      />
     </section>
   )
 }

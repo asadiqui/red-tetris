@@ -1,9 +1,8 @@
 import type { GameOverReason, PlayerSummary } from '@red-tetris/shared'
 import { useSelector } from 'react-redux'
+import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
-import { CyberFrame } from '../components/CyberFrame'
-import { Opponents } from '../components/Opponents'
 import { Overlay } from '../components/Overlay'
 import type { RoomCommands } from '../game/roomCommands'
 import { selectIsHost, selectOpponents, selectVisibleBoard } from '../store/selectors'
@@ -36,12 +35,7 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
   return (
     <section className="flex w-full flex-col items-center gap-4">
       {reason !== null && (
-        <div className="flex w-full flex-wrap items-start justify-center gap-4">
-          <Board board={board} />
-          <CyberFrame size="small" className="w-52" innerClassName="p-4">
-            <Opponents opponents={opponents} roundRunning={false} />
-          </CyberFrame>
-        </div>
+        <Arena board={<Board board={board} />} opponents={opponents} roundRunning={false} />
       )}
       <Overlay>
         <div
