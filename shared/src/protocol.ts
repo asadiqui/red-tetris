@@ -1,9 +1,11 @@
 /**
  * Compile-time shapes for the Red Tetris Socket.IO contract.
  *
- * Source of truth: docs/protocol.md (frozen 2026-12-08). Every type below names
- * the protocol section it mirrors. Do not add an event or field here that the
- * document does not define; change the document first, with both teammates.
+ * Source of truth: docs/protocol.md (mandatory contract frozen 2026-12-08) and
+ * docs/bonus-contract-proposal.md (Bonus A1 additions proposed for joint review).
+ * Mandatory types mirror the frozen contract. Bonus types are kept in separate
+ * bonus event maps and remain proposals until both teammates approve them.
+ * Do not add an event or field without documenting its contract first.
  * Error codes are the exception: section 6 permits implementation-specific codes,
  * so a selected code may be added to `ErrorCode` and the fixtures once adopted,
  * without editing the protocol document.
@@ -310,3 +312,100 @@ export interface ServerToClientEvents {
 
 export type CommandName = keyof ClientToServerEvents
 export type NotificationName = keyof ServerToClientEvents
+
+// ---------------------------------------------------------------------------
+// Bonus A1 proposal: scoring, leaderboard, and lobby-visible room modes
+//
+// These types are intentionally separate from the mandatory event maps above.
+// They become the shared bonus contract only after joint review.
+// ---------------------------------------------------------------------------
+
+/** Bonus A1: supported round modes. `classic` is the room default. */
+export type BonusMode = 'classic' | 'increased_gravity'
+
+/** Bonus A1: the host chooses the room mode before a round starts. */
+export interface RoomSetModePayload extends WithRequestId {
+  mode: BonusMode
+}
+
+/** Bonus A1: success data and `room:modeChanged` payload. */
+export interface RoomModeData {
+  mode: BonusMode
+}
+
+/** Bonus A1: join acknowledgement extends the mandatory roster with current mode. */
+export interface BonusRoomJoinData extends RoomJoinData {
+  mode: BonusMode
+}
+
+/** Bonus A1: round acknowledgement and start/restart notification add the selected mode. */
+export interface BonusGameRoundData extends GameRoundData {
+  mode: BonusMode
+}
+
+/** Bonus A1: line-clear acknowledgement preserves penalties and adds authoritative score data. */
+export interface BonusLinesClearedData extends LinesClearedData {
+  scoreAwarded: number
+  totalScore: number
+}
+
+/** Bonus A1: room-wide score notification after an accepted line clear. */
+export interface ScoreUpdatedPayload extends PlayerSummary {
+  roundId: string
+  scoreAwarded: number
+  totalScore: number
+}
+
+/** Bonus A1: raw URL query values. Repeated `limit` keys are rejected at runtime. */
+export interface LeaderboardQuery {
+  limit?: string | readonly string[]
+}
+
+/** Bonus A1: one persisted, completed player result. */
+export interface LeaderboardEntry {
+  playerName: string
+  score: number
+  completedAt: string
+  mode: BonusMode
+}
+
+/** Bonus A1: successful `GET /leaderboard.json` response. */
+export interface LeaderboardResponse {
+  entries: LeaderboardEntry[]
+}
+
+/** Bonus A1: JSON error response for invalid queries and leaderboard storage failures. */
+export type LeaderboardErrorCode = 'BAD_REQUEST' | 'INTERNAL_ERROR'
+
+export interface LeaderboardErrorResponse {
+  error: {
+    code: LeaderboardErrorCode
+    message: string
+  }
+}
+
+/** Bonus A1: event map proposed for a client implementing the complete bonus contract. */
+export interface BonusClientToServerEvents extends Omit<
+  ClientToServerEvents,
+  'room:join' | 'game:start' | 'game:restart' | 'game:linesCleared'
+> {
+  'room:join': Command<RoomJoinPayload, BonusRoomJoinData>
+  'room:setMode': Command<RoomSetModePayload, RoomModeData>
+  'game:start': Command<GameStartPayload, BonusGameRoundData>
+  'game:restart': Command<GameRestartPayload, BonusGameRoundData>
+  'game:linesCleared': Command<LinesClearedPayload, BonusLinesClearedData>
+}
+
+/** Bonus A1: notification map proposed for a server implementing the bonus contract (server → client). */
+export interface BonusServerToClientEvents extends Omit<
+  ServerToClientEvents,
+  'game:started' | 'game:restarted'
+> {
+  'room:modeChanged': (payload: RoomModeData) => void
+  'game:started': (payload: BonusGameRoundData) => void
+  'game:restarted': (payload: BonusGameRoundData) => void
+  'score:updated': (payload: ScoreUpdatedPayload) => void
+}
+
+export type BonusCommandName = keyof BonusClientToServerEvents
+export type BonusNotificationName = keyof BonusServerToClientEvents
