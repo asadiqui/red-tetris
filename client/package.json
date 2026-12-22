@@ -7,15 +7,20 @@
     "node": ">=26 <27"
   },
   "scripts": {
+    "predev": "npm run build --workspace=@red-tetris/shared",
     "dev": "vite",
+    "prebuild": "npm run build --workspace=@red-tetris/shared",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "preview": "vite preview",
+    "pretypecheck": "npm run build --workspace=@red-tetris/shared",
     "typecheck": "tsc -b",
+    "pretest": "npm run build --workspace=@red-tetris/shared",
     "test": "vitest run",
     "test:watch": "vitest",
+    "precoverage": "npm run build --workspace=@red-tetris/shared",
     "coverage": "vitest run --coverage",
     "clean": "node -e \"for(const path of ['dist','coverage'])require('node:fs').rmSync(path,{recursive:true,force:true})\""
   },

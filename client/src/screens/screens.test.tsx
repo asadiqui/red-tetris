@@ -9,6 +9,7 @@ import { alwaysPick } from '../test/pieces'
 import { member, renderWithStore } from '../test/renderWithStore'
 import { DisconnectedScreen } from './DisconnectedScreen'
 import { ErrorScreen } from './ErrorScreen'
+import { MAX_PLAYERS_PER_ROOM } from '@red-tetris/shared'
 import { GameInProgressScreen } from './GameInProgressScreen'
 import { GameOverScreen } from './GameOverScreen'
 import { InvalidUrlScreen } from './InvalidUrlScreen'
@@ -61,6 +62,13 @@ describe('ErrorScreen', () => {
   it('shows the server message', () => {
     render(<ErrorScreen error={{ code: 'BAD_REQUEST', message: 'playerName is too long' }} />)
     expect(screen.getByRole('alert')).toHaveTextContent('playerName is too long')
+  })
+
+  it('explains that a room is full and when the player can retry', () => {
+    render(<ErrorScreen error={{ code: 'ROOM_FULL', message: 'Room is full' }} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      `This room is full (maximum ${MAX_PLAYERS_PER_ROOM} players). Try again after someone leaves.`,
+    )
   })
 
   it('falls back to a generic message without an error', () => {
