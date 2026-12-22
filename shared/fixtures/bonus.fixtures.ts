@@ -1,0 +1,133 @@
+/**
+ * Proposed Bonus A1 positive fixtures. These compile against the bonus event
+ * maps but remain separate from mandatory protocol fixtures until joint approval.
+ */
+import type {
+  Ack,
+  BonusClientToServerEvents,
+  BonusGameRoundData,
+  BonusLinesClearedData,
+  BonusMode,
+  BonusServerToClientEvents,
+  BonusRoomJoinData,
+  LeaderboardQuery,
+  LeaderboardResponse,
+  RoomModeData,
+  RoomSetModePayload,
+  ScoreUpdatedPayload,
+} from '../src/index.ts'
+
+const roundId = 'round-7'
+const alice = { playerId: 'server-id-1', playerName: 'Alice' }
+const bob = { playerId: 'server-id-2', playerName: 'Bob' }
+
+// Lobby mode is set by the host and acknowledged/broadcast with the same value.
+export const setModePayload = {
+  requestId: 'mode-1',
+  mode: 'increased_gravity',
+} satisfies RoomSetModePayload
+
+export const setModeAck = {
+  ok: true,
+  data: { mode: 'increased_gravity' },
+} satisfies Ack<RoomModeData>
+
+export const modeChanged = { mode: 'increased_gravity' } satisfies RoomModeData
+export const typedModeChangedNotification: Parameters<BonusServerToClientEvents['room:modeChanged']>[0] = modeChanged
+
+// Late joiners learn the current room mode; start/restart use that same mode.
+export const bonusJoinAck = {
+  ok: true,
+  data: {
+    room: 'red',
+    player: { ...alice, host: false, active: true },
+    phase: 'waiting',
+    roundId: null,
+    players: [{ ...alice, host: false, active: true, spectrum: null }],
+    mode: 'increased_gravity',
+  },
+} satisfies Ack<BonusRoomJoinData>
+
+export const bonusStartAck = {
+  ok: true,
+  data: { roundId, players: [alice, bob], mode: 'increased_gravity' },
+} satisfies Ack<BonusGameRoundData>
+
+export const typedStartedNotification: Parameters<BonusServerToClientEvents['game:started']>[0] = {
+  roundId,
+  players: [alice, bob],
+  mode: 'increased_gravity',
+}
+
+// Accepted 2-line clear: mandatory penalty is retained and score is server-derived.
+export const bonusClearAck = {
+  ok: true,
+  data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 },
+} satisfies Ack<BonusLinesClearedData>
+
+// Agreed score table fixtures for each valid clear count.
+export const scoreAwards = [
+  { count: 1, scoreAwarded: 100 },
+  { count: 2, scoreAwarded: 300 },
+  { count: 3, scoreAwarded: 500 },
+  { count: 4, scoreAwarded: 800 },
+] as const
+
+export const invalidLineCountAck = {
+  ok: false,
+  error: { code: 'INVALID_LINE_COUNT', message: 'Line count must be between 1 and 4.' },
+} satisfies Ack<BonusLinesClearedData>
+
+// An identical idempotent retry replays the same acknowledgement and score values.
+export const duplicateBonusClearAck = {
+  ok: true,
+  data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 },
+} satisfies Ack<BonusLinesClearedData>
+
+export const scoreUpdated = {
+  roundId,
+  ...bob,
+  scoreAwarded: 300,
+  totalScore: 400,
+} satisfies ScoreUpdatedPayload
+export const typedScoreNotification: Parameters<BonusServerToClientEvents['score:updated']>[0] = scoreUpdated
+
+// The query is parsed and range-checked at runtime; the wire value is text.
+export const leaderboardQuery = { limit: '10' } satisfies LeaderboardQuery
+export const emptyLeaderboard: LeaderboardResponse = { entries: [] }
+export const leaderboard: LeaderboardResponse = {
+  entries: [
+    { playerName: 'Bob', score: 400, completedAt: '2026-12-20T20:00:00.000Z', mode: 'classic' },
+    { playerName: 'Alice', score: 400, completedAt: '2026-12-20T20:05:00.000Z', mode: 'increased_gravity' },
+  ],
+}
+
+export const invalidModeAck = {
+  ok: false,
+  error: { code: 'BAD_REQUEST', message: 'Unsupported room mode.' },
+} satisfies Ack<RoomModeData>
+
+export const nonHostModeAck = {
+  ok: false,
+  error: { code: 'HOST_ONLY', message: 'Only the host can change room mode.' },
+} satisfies Ack<RoomModeData>
+
+export const runningModeAck = {
+  ok: false,
+  error: { code: 'GAME_ALREADY_RUNNING', message: 'Room mode cannot change during a round.' },
+} satisfies Ack<RoomModeData>
+
+export const invalidLeaderboardLimitResponse = {
+  error: { code: 'BAD_REQUEST', message: 'limit must be an integer from 1 through 50.' },
+} as const
+
+export const leaderboardLimitBoundaries = [
+  { query: undefined, expectedLimit: 10 },
+  { query: '1', expectedLimit: 1 },
+  { query: '50', expectedLimit: 50 },
+] as const
+
+// Event maps give both implementations one typed source for command/notification arguments.
+type BonusCommandArgs<E extends keyof BonusClientToServerEvents> = Parameters<BonusClientToServerEvents[E]>[0]
+export const typedSetMode: BonusCommandArgs<'room:setMode'> = setModePayload
+export const typedBonusMode: BonusMode = 'classic'

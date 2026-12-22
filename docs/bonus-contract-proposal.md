@@ -59,10 +59,19 @@ interface RoomModeData {
   mode: BonusMode
 }
 
+interface BonusRoomJoinData extends RoomJoinData {
+  mode: BonusMode
+}
+
 interface BonusGameRoundData {
   roundId: string
   players: PlayerSummary[]
   mode: BonusMode
+}
+
+interface BonusLinesClearedData extends LinesClearedData {
+  scoreAwarded: number
+  totalScore: number
 }
 
 interface ScoreUpdatedPayload {
@@ -81,9 +90,14 @@ interface LeaderboardResponse {
     mode: BonusMode
   }>
 }
+
+interface LeaderboardQuery {
+  /** Raw URL query text; the server parses and validates 1–50, default 10. */
+  limit?: string
+}
 ```
 
-The accepted versions should be added to `shared/src/protocol.ts`, positive/negative fixtures, and `docs/protocol.md` in a bonus-only section. The score acknowledgement extension preserves `penaltyCount`, adds `scoreAwarded` and `totalScore`, and replays those original values for an identical idempotent retry as defined above.
+`shared/src/protocol.ts` currently exposes these proposals through `BonusClientToServerEvents` and `BonusServerToClientEvents`. The mandatory event maps remain unchanged. The score acknowledgement extension preserves `penaltyCount`, adds `scoreAwarded` and `totalScore`, and replays those original values for an identical idempotent retry as defined above. The bonus types and compile-time fixtures are for joint review only; they do not freeze these additions or authorize runtime implementation. After agreement, move the accepted contract into a bonus-only section of `docs/protocol.md` and retain positive and negative fixtures.
 
 ### Example fixtures
 
@@ -128,6 +142,8 @@ The leaderboard returns a bounded ordered list, for example:
 
 The earlier equal score ranks first. Two records may have the same `playerName`; their underlying run keys remain distinct.
 
+The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, the four score awards, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. The negative file checks unsupported/missing mode fields and incomplete score payloads. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests for later bonus steps.
+
 ## Contract fixtures required before implementation
 
 1. **Completed multiplayer round:** clear counts 1, 2, 3, and 4 award 100, 300, 500, and 800 respectively; the same events route mandatory penalties as before; each player receives the correct running score, and completed results persist.
@@ -143,6 +159,6 @@ The earlier equal score ranks first. Two records may have the same `playerName`;
 - Teammate B agreed to the score acknowledgement retaining `penaltyCount` and adding `scoreAwarded` and `totalScore`, with `score:updated` sent to every room member. The leaderboard order is score descending, `completedAt` ascending, `roundId` ascending, then `playerId` ascending; `limit` is 1–50, default 10.
 - Teammate B agreed to `increased_gravity` at 250 ms as the only first bonus mode, with `classic` as default.
 - Teammate B agreed to local JSON persistence with no authentication or multi-process guarantees. It survives a process restart only when the configured file remains on the same durable filesystem. It will not survive replacement by a fresh ephemeral container unless deployment mounts persistent storage at the configured path; this project does not assume such a volume exists.
-- `/leaderboard.json` and lobby-visible host mode selection are the updated proposal choices. Their exact shared types and fixtures still need both teammates' approval before implementation.
+- `/leaderboard.json` and lobby-visible host mode selection are the updated proposal choices. Concrete shared types and compile-time fixtures are now available in `shared/` for joint review. They remain proposals until both teammates approve them; no runtime bonus feature is implemented here.
 
 Do not resolve these by changing the frozen mandatory protocol. Record any accepted alternative here and update all types, fixtures, and both implementation plans together.
