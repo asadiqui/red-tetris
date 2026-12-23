@@ -51,7 +51,26 @@ The server validates ten spectrum heights in the 0–20 range and relays only ne
 
 Bonus scoring and completed-round JSON persistence follow section 9 of `docs/protocol.md`. Accepted line clears award 100, 300, 500, or 800 points for one through four lines; `score:updated` is room-scoped. At round end, the server queues one result per player, including zero-score and disconnected/eliminated players, without delaying `game:over` for storage. It retains the 50 highest individual results by leaderboard order; lower-ranked results can be dropped when the store is full. Display names are not authenticated identities, so these results are casual high scores rather than verified rankings.
 
-The production server stores scores in the ignored `server/data/scores.json` file. Set `RED_TETRIS_SCORE_FILE` in the server process environment to use another path. Writes are serialized and atomically replace the file in the single server process. Keeping scores across restarts requires the path to remain on the same durable filesystem; a replaceable container needs a mounted volume. The embeddable `createGameServer()` factory defaults to in-memory storage so tests and integrations do not write to the production score file. The leaderboard endpoint and mode-selection handlers are planned for later bonus steps.
+The production server stores scores in the ignored `server/data/scores.json` file. Set `RED_TETRIS_SCORE_FILE` in the server process environment to use another path. Writes are serialized and atomically replace the file in the single server process. Keeping scores across restarts requires the path to remain on the same durable filesystem; a replaceable container needs a mounted volume. The embeddable `createGameServer()` factory defaults to in-memory storage so tests and integrations do not write to the production score file.
+
+### Leaderboard API
+
+`GET /leaderboard.json` returns up to ten results by default. Use `?limit=1` through `?limit=50` to choose another page size. Results sort by score descending, then completion time, round ID, and player ID ascending; ties are stable even though IDs are not included in the response. The JSON response contains only `playerName`, `score`, `completedAt`, and `mode` for each entry. An empty board returns `{ "entries": [] }`. Invalid or repeated `limit` values return HTTP 400 with a `BAD_REQUEST` error; a storage read failure returns HTTP 500 with a generic `INTERNAL_ERROR` message.
+
+Example response:
+
+```json
+{
+  "entries": [
+    {
+      "playerName": "Alice",
+      "score": 2400,
+      "completedAt": "2026-12-22T20:00:00.000Z",
+      "mode": "classic"
+    }
+  ]
+}
+```
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 
