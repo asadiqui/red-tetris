@@ -1,4 +1,5 @@
 import { createAction } from '@reduxjs/toolkit'
+import type { Palette } from './settings'
 import type {
   AckFailure,
   GameOverPayload,
@@ -11,6 +12,7 @@ import type {
   RoomJoinPayload,
   RoomPlayerJoinedPayload,
   RoomPlayerLeftPayload,
+  ScoreUpdatedPayload,
   SpectrumUpdatedPayload,
 } from '@red-tetris/shared'
 
@@ -28,6 +30,8 @@ export const playerLeft = createAction<RoomPlayerLeftPayload>('session/playerLef
 export const hostChanged = createAction<RoomHostChangedPayload>('session/hostChanged')
 export const spectrumUpdated = createAction<SpectrumUpdatedPayload>('session/spectrumUpdated')
 export const playerEliminated = createAction<PlayerEliminatedPayload>('session/playerEliminated')
+export type ScoreUpdate = Pick<ScoreUpdatedPayload, 'roundId' | 'playerId' | 'totalScore'>
+export const scoreUpdated = createAction<ScoreUpdate>('session/scoreUpdated')
 export const errorReported = createAction<ClientError>('session/errorReported')
 
 export const roundStarted = createAction<GameRoundData>('round/started')
@@ -42,3 +46,5 @@ export const ticked = createAction('play/ticked')
 export const hardDropped = createAction('play/hardDropped')
 export const penaltyReceived = createAction<PenaltyReceivedPayload>('play/penaltyReceived')
 export const spectrumPublished = createAction('play/spectrumPublished')
+
+export const paletteChosen = createAction<Palette>('settings/paletteChosen')

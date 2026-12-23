@@ -1,6 +1,8 @@
 # Store
 
-Redux Toolkit store with two slices. `makeStore()` in `store.ts` builds it.
+Redux Toolkit store with three slices. `makeStore()` in `store.ts` builds it.
+
+`persistSettings.ts` is the client's only browser storage. `createPersistedStore(storage)`, which `main.tsx` uses, starts the store from the palette saved in `localStorage` under `red-tetris.palette` and saves it again whenever it changes. A missing or unknown saved value means `red`. If storage is blocked or a read or write fails, the game logs a warning and goes on with the palette in memory. Nothing about rooms, rounds or players is stored.
 
 Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the development checks for serializable, never-mutated state. The reducers are plain functions, not `createSlice` with Immer: each returns a new state, or the same state when an action does not apply, so they follow the same no-mutation rule as the engine and are tested on deep-frozen state. Reducers call only the pure engine. They have no timers, sockets or other I/O.
 
@@ -8,15 +10,15 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 
 ### `session`: what the server says about the room
 
-| Field                      | Meaning                                                                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connection`               | `disconnected`, `connecting` or `connected`                                                                                                     |
-| `phase`                    | `idle`, `joining`, `waiting`, `running`, `over`, `locked` (join refused with `ROOM_LOCKED`), `error` or `disconnected`                          |
-| `room`, `playerId`         | this client's room and server-assigned id                                                                                                       |
-| `roundId`                  | the current round, or `null`                                                                                                                    |
-| `players`                  | every member in join order, this player included: `playerId`, `playerName`, `host`, `active`, `spectrum`. A spectrum not sent yet is ten zeros. |
-| `winner`, `gameOverReason` | set by `game:over`, cleared at the next round                                                                                                   |
-| `lastError`                | the last `{ code, message }` from a failed command                                                                                              |
+| Field                      | Meaning                                                                                                                                                                       |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connection`               | `disconnected`, `connecting` or `connected`                                                                                                                                   |
+| `phase`                    | `idle`, `joining`, `waiting`, `running`, `over`, `locked` (join refused with `ROOM_LOCKED`), `error` or `disconnected`                                                        |
+| `room`, `playerId`         | this client's room and server-assigned id                                                                                                                                     |
+| `roundId`                  | the current round, or `null`                                                                                                                                                  |
+| `players`                  | every member in join order, this player included: `playerId`, `playerName`, `host`, `active`, `spectrum`, `score`. A spectrum not sent yet is ten zeros; a score starts at 0. |
+| `winner`, `gameOverReason` | set by `game:over`, cleared at the next round                                                                                                                                 |
+| `lastError`                | the last `{ code, message }` from a failed command                                                                                                                            |
 
 ### `play`: this player's board
 
@@ -32,29 +34,36 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `toppedOut`                  | set once when this player tops out                                               |
 | `roundOver`                  | set by `game:over` for this round                                                |
 
+### `settings`: display preferences
+
+| Field     | Meaning                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------- |
+| `palette` | board and Next cell colours: `red` (default), `colorblind` (Okabe-Ito, bold symbols) or `vivid`. Chosen in Settings. |
+
 ## Actions
 
-| Action                                      | Effect                                                                                                                                                                                                                                             |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `connectionChanged(status)`                 | session: connection status                                                                                                                                                                                                                         |
-| `connectionLost()`                          | session: connection `disconnected` and phase `disconnected`; there is no rejoin                                                                                                                                                                    |
-| `joinRequested({ room, playerName })`       | session: phase `joining`                                                                                                                                                                                                                           |
-| `joinSucceeded(RoomJoinData)`               | session: identity, phase, round and players from the join acknowledgement; winner and reason cleared, since the acknowledgement does not carry them. Play: back to the initial state, so no board from an earlier room carries over.               |
-| `joinFailed(error)`                         | session: phase `locked` for `ROOM_LOCKED`, otherwise `error`                                                                                                                                                                                       |
-| `playerJoined`, `playerLeft`, `hostChanged` | session: membership and host flags                                                                                                                                                                                                                 |
-| `roundStarted(GameRoundData)`               | both, for `game:started` and `game:restarted`. Session: phase `running`, every spectrum reset to zeros, only listed players active, `lastError` cleared. Play: new board; buffer, request index, penalty queue, spectrum sequence and flags reset. |
-| `spectrumUpdated`, `playerEliminated`       | session: update one player in the current round                                                                                                                                                                                                    |
-| `gameOver(GameOverPayload)`                 | both: session phase `over` with winner and reason; play stops all input                                                                                                                                                                            |
-| `errorReported(error)`                      | session: `lastError`                                                                                                                                                                                                                               |
-| `piecesReceived({ pieces })`                | play: appends the contiguous run starting at `nextRequestIndex` for this round; ignores duplicates, gaps and other rounds                                                                                                                          |
-| `spawnNext()`                               | play: inserts queued penalty rows, then spawns the first buffered piece. Tops out if the rows overflow or the piece cannot enter. Does nothing while a piece is falling or the buffer is empty.                                                    |
-| `movedLeft()`, `movedRight()`, `rotated()`  | play: move or rotate if free, updating `grounded`                                                                                                                                                                                                  |
-| `ticked()`                                  | play: one gravity step, also used for soft drop; may lock and clear lines                                                                                                                                                                          |
-| `hardDropped()`                             | play: drop and lock at once                                                                                                                                                                                                                        |
-| `penaltyReceived(PenaltyReceivedPayload)`   | play: adds to the queue, except for another round, after a local top-out or after game over                                                                                                                                                        |
-| `spectrumPublished()`                       | play: increments `spectrumSequence`                                                                                                                                                                                                                |
+| Action                                                | Effect                                                                                                                                                                                                                                                                  |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `connectionChanged(status)`                           | session: connection status                                                                                                                                                                                                                                              |
+| `connectionLost()`                                    | session: connection `disconnected` and phase `disconnected`; there is no rejoin                                                                                                                                                                                         |
+| `joinRequested({ room, playerName })`                 | session: phase `joining`                                                                                                                                                                                                                                                |
+| `joinSucceeded(RoomJoinData)`                         | session: identity, phase, round and players from the join acknowledgement; winner and reason cleared, since the acknowledgement does not carry them. Play: back to the initial state, so no board from an earlier room carries over.                                    |
+| `joinFailed(error)`                                   | session: phase `locked` for `ROOM_LOCKED`, otherwise `error`                                                                                                                                                                                                            |
+| `playerJoined`, `playerLeft`, `hostChanged`           | session: membership and host flags                                                                                                                                                                                                                                      |
+| `roundStarted(GameRoundData)`                         | both, for `game:started` and `game:restarted`. Session: phase `running`, every spectrum reset to zeros and every score to 0, only listed players active, `lastError` cleared. Play: new board; buffer, request index, penalty queue, spectrum sequence and flags reset. |
+| `spectrumUpdated`, `playerEliminated`, `scoreUpdated` | session: update one player in the current round                                                                                                                                                                                                                         |
+| `gameOver(GameOverPayload)`                           | both: session phase `over` with winner and reason; play stops all input                                                                                                                                                                                                 |
+| `errorReported(error)`                                | session: `lastError`                                                                                                                                                                                                                                                    |
+| `piecesReceived({ pieces })`                          | play: appends the contiguous run starting at `nextRequestIndex` for this round; ignores duplicates, gaps and other rounds                                                                                                                                               |
+| `spawnNext()`                                         | play: inserts queued penalty rows, then spawns the first buffered piece. Tops out if the rows overflow or the piece cannot enter. Does nothing while a piece is falling or the buffer is empty.                                                                         |
+| `movedLeft()`, `movedRight()`, `rotated()`            | play: move or rotate if free, updating `grounded`                                                                                                                                                                                                                       |
+| `ticked()`                                            | play: one gravity step, also used for soft drop; may lock and clear lines                                                                                                                                                                                               |
+| `hardDropped()`                                       | play: drop and lock at once                                                                                                                                                                                                                                             |
+| `penaltyReceived(PenaltyReceivedPayload)`             | play: adds to the queue, except for another round, after a local top-out or after game over                                                                                                                                                                             |
+| `spectrumPublished()`                                 | play: increments `spectrumSequence`                                                                                                                                                                                                                                     |
+| `paletteChosen(palette)`                              | settings: switches the palette; ignores unknown values. No other action changes it, so it survives rooms, rounds and lost connections.                                                                                                                                  |
 
-Every notification for one round (`spectrumUpdated`, `playerEliminated`, `gameOver`, `penaltyReceived`, `piecesReceived`) is ignored if its `roundId` is not the current one. Moves, ticks, drops and spawns do nothing after a top-out or game over.
+Every notification for one round (`spectrumUpdated`, `playerEliminated`, `scoreUpdated`, `gameOver`, `penaltyReceived`, `piecesReceived`) is ignored if its `roundId` is not the current one. Moves, ticks, drops and spawns do nothing after a top-out or game over.
 
 ## Selectors
 

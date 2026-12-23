@@ -235,6 +235,21 @@ describe('PlayingScreen', () => {
     expect(container.querySelector('table, canvas, svg')).toBeNull()
   })
 
+  it('shows your score under the next piece and the opponent score on their card', async () => {
+    renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: {
+        phase: 'running',
+        roundId: 'local-1',
+        playerId: 'me',
+        players: [me({ score: 1200 }), bob({ score: 300 })],
+      },
+      play: { roundId: 'local-1' },
+    })
+    await act(async () => {})
+    expect(screen.getByTestId('own-score')).toHaveTextContent('1,200')
+    expect(screen.getByTestId('opponent-score')).toHaveTextContent('300')
+  })
+
   it('starts the game loop and draws the falling piece', async () => {
     const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
       session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
@@ -370,6 +385,30 @@ describe('GameOverScreen', () => {
     expect(container.querySelector('table, canvas, svg')).toBeNull()
   })
 
+  it('ranks every player by final score, you included, apart from the winner', () => {
+    renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({
+        winner: { playerId: 'bob', playerName: 'Bob' },
+        gameOverReason: 'last_player',
+        players: [me({ score: 1500 }), bob({ score: 300 })],
+      }),
+    )
+    expect(screen.getByText('Bob wins')).toBeInTheDocument()
+    const rows = within(screen.getByRole('region', { name: 'Final scores' })).getAllByRole(
+      'listitem',
+    )
+    expect(rows.map((row) => row.textContent)).toEqual(['1Alice (you)1,500', '2Bob300'])
+  })
+
+  it('shows a one-line scoreboard after a solo round', () => {
+    renderWithStore(
+      <GameOverScreen commands={commands()} />,
+      over({ winner: null, gameOverReason: 'solo_top_out', players: [me({ score: 800 })] }),
+    )
+    expect(screen.getAllByTestId('final-score')).toHaveLength(1)
+  })
+
   it('hides the board and spectrums when the result is unknown', () => {
     const { container } = renderWithStore(
       <GameOverScreen commands={commands()} />,
@@ -378,6 +417,7 @@ describe('GameOverScreen', () => {
     expect(screen.queryByTestId('board')).toBeNull()
     expect(screen.queryByRole('img', { name: /^Bob column heights/ })).toBeNull()
     expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Final scores' })).toBeNull()
     expect(container.querySelector('table, canvas, svg')).toBeNull()
   })
 })

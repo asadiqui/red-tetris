@@ -7,13 +7,13 @@ export type CellStyle = {
 
 export const CELL_STYLE: Readonly<Record<Cell, CellStyle>> = {
   empty: { glyph: '', className: 'bg-crt-empty' },
-  I: { glyph: '##', className: 'cell-block bg-piece-i text-crt-bg' },
-  J: { glyph: '%%', className: 'cell-block bg-piece-j text-piece-t' },
-  L: { glyph: '&&', className: 'cell-block bg-piece-l text-crt-bg' },
-  O: { glyph: '[]', className: 'cell-block bg-piece-o text-crt-bg' },
-  S: { glyph: '//', className: 'cell-block bg-piece-s text-crt-bg' },
-  T: { glyph: '++', className: 'cell-block bg-piece-t text-crt-bg' },
-  Z: { glyph: '::', className: 'cell-block bg-piece-z text-piece-t' },
+  I: { glyph: '##', className: 'cell-block bg-cell-i text-glyph-i' },
+  J: { glyph: '%%', className: 'cell-block bg-cell-j text-glyph-j' },
+  L: { glyph: '&&', className: 'cell-block bg-cell-l text-glyph-l' },
+  O: { glyph: '[]', className: 'cell-block bg-cell-o text-glyph-o' },
+  S: { glyph: '//', className: 'cell-block bg-cell-s text-glyph-s' },
+  T: { glyph: '++', className: 'cell-block bg-cell-t text-glyph-t' },
+  Z: { glyph: '::', className: 'cell-block bg-cell-z text-glyph-z' },
   penalty: {
     glyph: '░░',
     className: 'cell-block cell-block-dim bg-crt-garbage text-crt-garbage-mark',

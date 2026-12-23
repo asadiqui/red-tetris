@@ -8,12 +8,15 @@ import {
   type SessionPlayer,
   type SessionState,
 } from './session'
+import { initialSettingsState } from './settings'
 import {
   isRoundActive,
   selectIsHost,
   selectIsPlaying,
   selectNextPieceType,
   selectOpponents,
+  selectOwnScore,
+  selectRankedScores,
   selectSelf,
   selectVisibleBoard,
 } from './selectors'
@@ -21,6 +24,7 @@ import type { RootState } from './store'
 
 const root = (play: Partial<PlayState>): RootState => ({
   session: initialSessionState,
+  settings: initialSettingsState,
   play: { ...initialPlayState, ...play },
 })
 
@@ -60,10 +64,12 @@ const member = (playerId: string, host = false): SessionPlayer => ({
   host,
   active: true,
   spectrum: ZERO_SPECTRUM,
+  score: 0,
 })
 
 const withSession = (session: Partial<SessionState>): RootState => ({
   session: { ...initialSessionState, ...session },
+  settings: initialSettingsState,
   play: initialPlayState,
 })
 
@@ -108,6 +114,7 @@ describe('selectNextPieceType', () => {
   it('is the first buffered piece', () => {
     const state: RootState = {
       session: initialSessionState,
+      settings: initialSettingsState,
       play: {
         ...initialPlayState,
         buffer: [
@@ -121,5 +128,34 @@ describe('selectNextPieceType', () => {
 
   it('is null when the buffer is empty', () => {
     expect(selectNextPieceType(root({}))).toBeNull()
+  })
+})
+
+describe('score selectors', () => {
+  const withPlayers = (players: SessionPlayer[], playerId: string | null = 'a'): RootState => ({
+    session: { ...initialSessionState, playerId, players },
+    play: initialPlayState,
+    settings: initialSettingsState,
+  })
+  const scored = (playerId: string, score: number): SessionPlayer => ({
+    ...member(playerId),
+    score,
+  })
+
+  it('selectOwnScore returns your score, or 0 when you are not in the room', () => {
+    const players = [scored('a', 1200), scored('b', 300)]
+    expect(selectOwnScore(withPlayers(players))).toBe(1200)
+    expect(selectOwnScore(withPlayers(players, null))).toBe(0)
+  })
+
+  it('selectRankedScores orders by score, keeping join order for ties', () => {
+    const players = [scored('a', 100), scored('b', 800), scored('c', 100), scored('d', 300)]
+    expect(selectRankedScores(withPlayers(players)).map((player) => player.playerId)).toEqual([
+      'b',
+      'd',
+      'a',
+      'c',
+    ])
+    expect(players.map((player) => player.playerId)).toEqual(['a', 'b', 'c', 'd'])
   })
 })

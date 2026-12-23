@@ -25,6 +25,95 @@
   --color-piece-s: #ff7a59;
   --color-piece-t: #ffb3a0;
   --color-piece-z: #8a1c14;
+
+  /* Board and Next cells. Same reds as the pieces above by default; the palettes below swap
+     these (and only these), so the rest of the page keeps its red look. */
+  --color-cell-i: #ff4d3d;
+  --color-cell-j: #b3261e;
+  --color-cell-l: #ff9a3d;
+  --color-cell-o: #ffd23d;
+  --color-cell-s: #ff7a59;
+  --color-cell-t: #ffb3a0;
+  --color-cell-z: #8a1c14;
+
+  --color-glyph-i: #0b0b0b;
+  --color-glyph-j: #ffb3a0;
+  --color-glyph-l: #0b0b0b;
+  --color-glyph-o: #0b0b0b;
+  --color-glyph-s: #0b0b0b;
+  --color-glyph-t: #0b0b0b;
+  --color-glyph-z: #ffb3a0;
+}
+
+/* Board and Next cell palettes, chosen in Settings and set on <main data-palette>. A palette
+   block may also wrap a preview, so each one sets every cell and glyph variable. */
+[data-palette='red'] {
+  --color-cell-i: var(--color-piece-i);
+  --color-cell-j: var(--color-piece-j);
+  --color-cell-l: var(--color-piece-l);
+  --color-cell-o: var(--color-piece-o);
+  --color-cell-s: var(--color-piece-s);
+  --color-cell-t: var(--color-piece-t);
+  --color-cell-z: var(--color-piece-z);
+
+  --color-glyph-i: var(--color-crt-bg);
+  --color-glyph-j: var(--color-piece-t);
+  --color-glyph-l: var(--color-crt-bg);
+  --color-glyph-o: var(--color-crt-bg);
+  --color-glyph-s: var(--color-crt-bg);
+  --color-glyph-t: var(--color-crt-bg);
+  --color-glyph-z: var(--color-piece-t);
+
+  --glyph-opacity: 0.6;
+  --glyph-weight: 400;
+  --glyph-size: 1em;
+}
+
+/* Okabe-Ito: stays distinguishable with protan, deutan and tritan colour vision. Glyphs at
+   full strength, so shape alone also tells pieces apart. */
+[data-palette='colorblind'] {
+  --color-cell-i: #56b4e9;
+  --color-cell-j: #0072b2;
+  --color-cell-l: #e69f00;
+  --color-cell-o: #f0e442;
+  --color-cell-s: #009e73;
+  --color-cell-t: #cc79a7;
+  --color-cell-z: #d55e00;
+
+  --color-glyph-i: #000000;
+  --color-glyph-j: #ffffff;
+  --color-glyph-l: #000000;
+  --color-glyph-o: #000000;
+  --color-glyph-s: #000000;
+  --color-glyph-t: #000000;
+  --color-glyph-z: #000000;
+
+  --glyph-opacity: 1;
+  --glyph-weight: 700;
+  --glyph-size: 0.7rem;
+}
+
+/* Vivid: one clearly different hue per piece. */
+[data-palette='vivid'] {
+  --color-cell-i: #22d3ee;
+  --color-cell-j: #3b82f6;
+  --color-cell-l: #fb923c;
+  --color-cell-o: #facc15;
+  --color-cell-s: #4ade80;
+  --color-cell-t: #c084fc;
+  --color-cell-z: #f43f5e;
+
+  --color-glyph-i: #000000;
+  --color-glyph-j: #000000;
+  --color-glyph-l: #000000;
+  --color-glyph-o: #000000;
+  --color-glyph-s: #000000;
+  --color-glyph-t: #000000;
+  --color-glyph-z: #000000;
+
+  --glyph-opacity: 0.6;
+  --glyph-weight: 400;
+  --glyph-size: 1em;
 }
 
 body {
@@ -246,6 +335,12 @@ body {
     inset 1px 1px 0 rgb(255 255 255 / 0.4),
     inset -1px -1px 0 rgb(0 0 0 / 0.45),
     0 0 6px rgb(255 77 61 / 0.35);
+}
+
+.cell-glyph {
+  opacity: var(--glyph-opacity, 0.6);
+  font-weight: var(--glyph-weight, 400);
+  font-size: var(--glyph-size, 1em);
 }
 
 .cell-block-dim {

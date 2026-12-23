@@ -199,3 +199,30 @@ describe('App screens', () => {
     expect(screen.getByTestId('board').querySelectorAll('[data-cell="O"]')).toHaveLength(4)
   })
 })
+
+describe('App palette', () => {
+  const palette = () => screen.getByRole('main').getAttribute('data-palette')
+
+  it('starts with the red palette', () => {
+    renderAt('/', fakeConnect().connect)
+    expect(palette()).toBe('red')
+  })
+
+  it('switches the page to the palette chosen in Settings', async () => {
+    renderAt('/', fakeConnect().connect)
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    await userEvent.click(screen.getByRole('radio', { name: /Vivid/ }))
+    expect(palette()).toBe('vivid')
+    await userEvent.click(screen.getByRole('radio', { name: /Colorblind safe/ }))
+    expect(palette()).toBe('colorblind')
+  })
+
+  it('keeps the chosen palette during a running round', () => {
+    renderAt('/red/Alice', fakeConnect().connect, {
+      ...inPhase('running'),
+      settings: { palette: 'colorblind' },
+    })
+    expect(screen.getByTestId('board')).toBeInTheDocument()
+    expect(palette()).toBe('colorblind')
+  })
+})
