@@ -1,4 +1,5 @@
 import type {
+  BonusMode,
   GameOverReason,
   Player,
   PlayerSummary,
@@ -16,6 +17,7 @@ import {
   joinFailed,
   joinRequested,
   joinSucceeded,
+  modeChanged,
   playerEliminated,
   playerJoined,
   playerLeft,
@@ -36,6 +38,7 @@ export type SessionState = {
   readonly room: string | null
   readonly playerId: string | null
   readonly roundId: string | null
+  readonly mode: BonusMode
   readonly players: readonly SessionPlayer[]
   readonly winner: PlayerSummary | null
   readonly gameOverReason: GameOverReason | null
@@ -51,12 +54,16 @@ export const initialSessionState: SessionState = {
   room: null,
   playerId: null,
   roundId: null,
+  mode: 'classic',
   players: [],
   winner: null,
   gameOverReason: null,
   lastError: null,
   lastPlayerName: null,
 }
+
+const knownMode = (mode: BonusMode): BonusMode =>
+  mode === 'increased_gravity' ? 'increased_gravity' : 'classic'
 
 const toSessionPlayer = (player: Player | RoomPlayer): SessionPlayer => ({
   playerId: player.playerId,
@@ -103,6 +110,7 @@ export const sessionReducer = (
       room: data.room,
       playerId: data.player.playerId,
       roundId: data.roundId,
+      mode: knownMode(data.mode ?? 'classic'),
       players: data.players.map(toSessionPlayer),
       // The join acknowledgement does not say how an earlier round ended.
       winner: null,
@@ -135,12 +143,16 @@ export const sessionReducer = (
       })),
     }
   }
+  if (modeChanged.match(action)) {
+    return { ...state, mode: knownMode(action.payload.mode), lastError: null }
+  }
   if (roundStarted.match(action)) {
     const inRound = new Set(action.payload.players.map((member) => member.playerId))
     return {
       ...state,
       phase: 'running',
       roundId: action.payload.roundId,
+      mode: knownMode(action.payload.mode ?? state.mode),
       winner: null,
       gameOverReason: null,
       lastError: null,

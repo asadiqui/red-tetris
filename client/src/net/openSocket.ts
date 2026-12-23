@@ -1,6 +1,6 @@
 import type {
-  BonusScoreClientToServerEvents as ClientToServerEvents,
-  BonusScoreServerToClientEvents as ServerToClientEvents,
+  BonusClientToServerEvents as ClientToServerEvents,
+  BonusServerToClientEvents as ServerToClientEvents,
 } from '@red-tetris/shared'
 import { io, type Socket } from 'socket.io-client'
 import type { RoomSocket } from './commands'

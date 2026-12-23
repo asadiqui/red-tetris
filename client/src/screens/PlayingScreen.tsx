@@ -2,6 +2,7 @@ import { useSelector } from 'react-redux'
 import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
+import { FastTag } from '../components/FastTag'
 import { NextPiece } from '../components/NextPiece'
 import { ScorePanel } from '../components/ScorePanel'
 import type { PieceSource } from '../game/pieceSource'
@@ -25,6 +26,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
   const opponents = useSelector(selectOpponents)
   const ownScore = useSelector(selectOwnScore)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
+  const mode = useSelector((state: RootState) => state.session.mode)
   useGameLoop(pieceSource)
 
   return (
@@ -41,7 +43,14 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
       <Arena
         board={<Board board={board} />}
         next={<NextPiece type={nextPiece} />}
-        score={<ScorePanel score={ownScore} />}
+        score={
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-full">
+              <ScorePanel score={ownScore} />
+            </div>
+            {mode === 'increased_gravity' && <FastTag />}
+          </div>
+        }
         opponents={opponents}
         roundRunning
       />

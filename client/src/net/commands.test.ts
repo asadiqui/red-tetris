@@ -1,8 +1,8 @@
 import type {
-  GameRoundData,
+  BonusGameRoundData,
   LinesClearedPayload,
   PieceRequestData,
-  RoomJoinData,
+  BonusRoomJoinData,
   SpectrumUpdatePayload,
   TopOutPayload,
 } from '@red-tetris/shared'
@@ -11,11 +11,12 @@ import { createFakeSocket, flush } from '../test/fakeSocket'
 import { createCommandSender, type CommandBody, type CommandData } from './commands'
 import { ConnectionClosedError } from './errors'
 
-const joinData: RoomJoinData = {
+const joinData: BonusRoomJoinData = {
   room: 'red',
   player: { playerId: 'p1', playerName: 'Alice', host: true, active: true },
   phase: 'waiting',
   roundId: null,
+  mode: 'classic',
   players: [],
 }
 
@@ -79,7 +80,9 @@ describe('createCommandSender', () => {
     const reply = sender.send('game:start', {})
     sender.close()
     await expect(reply).rejects.toBeInstanceOf(ConnectionClosedError)
-    fake.last('game:start').answer({ ok: true, data: { roundId: 'r1', players: [] } })
+    fake
+      .last('game:start')
+      .answer({ ok: true, data: { roundId: 'r1', mode: 'classic', players: [] } })
     await flush()
   })
 
@@ -93,9 +96,14 @@ describe('createCommandSender', () => {
   it('does not reject commands that were already answered when closed', async () => {
     const { fake, sender } = setup()
     const reply = sender.send('game:start', {})
-    fake.last('game:start').answer({ ok: true, data: { roundId: 'r1', players: [] } })
+    fake
+      .last('game:start')
+      .answer({ ok: true, data: { roundId: 'r1', mode: 'classic', players: [] } })
     sender.close()
-    await expect(reply).resolves.toEqual({ ok: true, data: { roundId: 'r1', players: [] } })
+    await expect(reply).resolves.toEqual({
+      ok: true,
+      data: { roundId: 'r1', mode: 'classic', players: [] },
+    })
   })
 })
 
@@ -109,7 +117,7 @@ describe('command types', () => {
       Omit<LinesClearedPayload, 'requestId'>
     >()
     expectTypeOf<CommandBody<'player:topOut'>>().toEqualTypeOf<Omit<TopOutPayload, 'requestId'>>()
-    expectTypeOf<CommandData<'game:start'>>().toEqualTypeOf<GameRoundData>()
+    expectTypeOf<CommandData<'game:start'>>().toEqualTypeOf<BonusGameRoundData>()
     expectTypeOf<CommandData<'piece:request'>>().toEqualTypeOf<PieceRequestData>()
   })
 

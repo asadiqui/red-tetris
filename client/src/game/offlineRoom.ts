@@ -1,5 +1,6 @@
+import type { BonusMode } from '@red-tetris/shared'
 import type { Route } from '../routing/validateRoute'
-import { gameOver, joinRequested, joinSucceeded, roundStarted } from '../store/actions'
+import { gameOver, joinRequested, joinSucceeded, modeChanged, roundStarted } from '../store/actions'
 import { nextLocalRoundId } from './localRound'
 import type { PieceSource } from './pieceSource'
 import type { ConnectRoom, RoomConnection, RoomStore } from './roomCommands'
@@ -15,6 +16,10 @@ export const createOfflineRoom =
     const startRound = () => {
       const roundId = nextLocalRoundId(store.getState().session.roundId)
       store.dispatch(roundStarted({ roundId, players: [self] }))
+    }
+
+    const setMode = (mode: BonusMode) => {
+      store.dispatch(modeChanged({ mode }))
     }
 
     const endRoundOnTopOut = () => {
@@ -45,5 +50,10 @@ export const createOfflineRoom =
       )
     }
 
-    return { commands: { start: startRound, restart: startRound }, pieceSource, join, dispose }
+    return {
+      commands: { start: startRound, restart: startRound, setMode },
+      pieceSource,
+      join,
+      dispose,
+    }
   }

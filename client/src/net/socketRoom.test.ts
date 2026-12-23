@@ -1,4 +1,4 @@
-import type { PieceType, RoomJoinData, Spectrum } from '@red-tetris/shared'
+import type { BonusRoomJoinData, PieceType, Spectrum } from '@red-tetris/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PIECE_BATCH_SIZE, REFILL_THRESHOLD } from '../game/constants'
 import { createGameController } from '../game/controller'
@@ -14,11 +14,12 @@ const alice = { playerId: 'p-alice', playerName: 'Alice' }
 const bob = { playerId: 'p-bob', playerName: 'Bob' }
 const ZEROS: Spectrum = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-const joinData = (change: Partial<RoomJoinData> = {}): RoomJoinData => ({
+const joinData = (change: Partial<BonusRoomJoinData> = {}): BonusRoomJoinData => ({
   room: 'red',
   player: { ...alice, host: true, active: true },
   phase: 'waiting',
   roundId: null,
+  mode: 'classic',
   players: [
     { ...alice, host: true, active: true, spectrum: null },
     { ...bob, host: false, active: true, spectrum: null },
@@ -45,7 +46,7 @@ const setup = () => {
 
 type Setup = ReturnType<typeof setup>
 
-const joined = async (change: Partial<RoomJoinData> = {}): Promise<Setup> => {
+const joined = async (change: Partial<BonusRoomJoinData> = {}): Promise<Setup> => {
   const context = setup()
   context.room.join()
   context
@@ -59,7 +60,7 @@ const joined = async (change: Partial<RoomJoinData> = {}): Promise<Setup> => {
 // A joined room in a running round with `count` buffered pieces of `type`.
 const playing = async (count = 12, type: PieceType = 'O', roundId = 'r1'): Promise<Setup> => {
   const context = await joined()
-  context.socket().notify('game:started', { roundId, players: [alice, bob] })
+  context.socket().notify('game:started', { roundId, mode: 'classic', players: [alice, bob] })
   givePieces(context, count, type, roundId)
   return context
 }
@@ -198,10 +199,10 @@ describe('createSocketRoom: host commands', () => {
     room.commands.start()
     const command = socket().last('game:start')
     expect(command.payload).toEqual({ requestId: expect.any(String) })
-    command.answer({ ok: true, data: { roundId: 'r1', players: [alice, bob] } })
+    command.answer({ ok: true, data: { roundId: 'r1', mode: 'classic', players: [alice, bob] } })
     await flush()
     expect(store.getState().session.phase).toBe('waiting')
-    socket().notify('game:started', { roundId: 'r1', players: [alice, bob] })
+    socket().notify('game:started', { roundId: 'r1', mode: 'classic', players: [alice, bob] })
     expect(store.getState().session.phase).toBe('running')
     expect(store.getState().play.roundId).toBe('r1')
   })
@@ -229,7 +230,7 @@ describe('createSocketRoom: host commands', () => {
       .last('game:restart')
       .answer({ ok: false, error: { code: 'GAME_NOT_OVER', message: 'Not over' } })
     await flush()
-    socket().notify('game:restarted', { roundId: 'r1', players: [alice] })
+    socket().notify('game:restarted', { roundId: 'r1', mode: 'classic', players: [alice] })
     expect(store.getState().session.lastError).toBeNull()
   })
 
@@ -242,6 +243,62 @@ describe('createSocketRoom: host commands', () => {
     expect(socket().sentOf('game:restart')).toHaveLength(0)
     const fresh = setup()
     fresh.room.commands.start()
+    expect(fresh.sockets).toHaveLength(0)
+  })
+})
+
+describe('createSocketRoom: room mode', () => {
+  const modeOf = ({ store }: Setup) => store.getState().session.mode
+
+  it('takes the mode of the room from the join answer', async () => {
+    expect(modeOf(await joined({ mode: 'increased_gravity' }))).toBe('increased_gravity')
+  })
+
+  it('sends room:setMode and waits for room:modeChanged to show the change', async () => {
+    const context = await joined()
+    context.room.commands.setMode('increased_gravity')
+    const command = context.socket().last('room:setMode')
+    expect(command.payload).toEqual({ requestId: expect.any(String), mode: 'increased_gravity' })
+    command.answer({ ok: true, data: { mode: 'increased_gravity' } })
+    await flush()
+    expect(modeOf(context)).toBe('classic')
+    context.socket().notify('room:modeChanged', { mode: 'increased_gravity' })
+    expect(modeOf(context)).toBe('increased_gravity')
+  })
+
+  it.each([
+    ['HOST_ONLY', 'Only the host can change the mode'],
+    ['GAME_ALREADY_RUNNING', 'A round is running'],
+    ['BAD_REQUEST', 'Unknown mode'],
+  ] as const)('shows a %s refusal and keeps the mode', async (code, message) => {
+    const context = await joined()
+    context.room.commands.setMode('increased_gravity')
+    context.socket().last('room:setMode').answer({ ok: false, error: { code, message } })
+    await flush()
+    expect(context.store.getState().session.lastError).toEqual({ code, message })
+    expect(modeOf(context)).toBe('classic')
+  })
+
+  it.each(['game:started', 'game:restarted'] as const)('takes the mode from %s', async (event) => {
+    const context = await joined()
+    context.socket().notify(event, { roundId: 'r1', mode: 'increased_gravity', players: [alice] })
+    expect(modeOf(context)).toBe('increased_gravity')
+  })
+
+  it('ignores a mode change from a socket that was replaced', async () => {
+    const context = await joined()
+    context.room.join()
+    context.sockets[0].notify('room:modeChanged', { mode: 'increased_gravity' })
+    expect(modeOf(context)).toBe('classic')
+  })
+
+  it('sends nothing before join or after dispose', async () => {
+    const { room, socket } = await joined()
+    room.dispose()
+    room.commands.setMode('increased_gravity')
+    expect(socket().sentOf('room:setMode')).toHaveLength(0)
+    const fresh = setup()
+    fresh.room.commands.setMode('increased_gravity')
     expect(fresh.sockets).toHaveLength(0)
   })
 })
@@ -274,7 +331,7 @@ describe('createSocketRoom: notifications', () => {
 
   it('starts a new round on game:restarted, like game:started', async () => {
     const { store, socket } = await joined({ phase: 'over', roundId: 'r0' })
-    socket().notify('game:restarted', { roundId: 'r1', players: [alice, bob] })
+    socket().notify('game:restarted', { roundId: 'r1', mode: 'classic', players: [alice, bob] })
     expect(store.getState().session.phase).toBe('running')
     expect(store.getState().play.roundId).toBe('r1')
   })
@@ -295,7 +352,9 @@ describe('createSocketRoom: notifications', () => {
     const heights: Spectrum = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     context.socket().notify('spectrum:updated', { roundId: 'r1', ...bob, sequence: 1, heights })
     context.socket().notify('game:over', { roundId: 'r1', reason: 'last_player', winner: alice })
-    context.socket().notify('game:restarted', { roundId: 'r2', players: [alice, bob] })
+    context
+      .socket()
+      .notify('game:restarted', { roundId: 'r2', mode: 'classic', players: [alice, bob] })
     const stored = context.store.getState().session.players.find((m) => m.playerId === 'p-bob')
     expect(stored?.spectrum).toEqual(ZEROS)
   })
@@ -444,7 +503,9 @@ describe('createSocketRoom: piece supply', () => {
 
   it('asks for the first batch from index 0 and refills below the threshold', async () => {
     const context = await joined()
-    context.socket().notify('game:started', { roundId: 'r1', players: [alice, bob] })
+    context
+      .socket()
+      .notify('game:started', { roundId: 'r1', mode: 'classic', players: [alice, bob] })
     const controller = createGameController(context.store, context.room.pieceSource, () => {})
     controller.start()
     const first = context.socket().last('piece:request')
@@ -501,7 +562,9 @@ describe('createSocketRoom: reports to the server', () => {
     drop(context)
     drop(context)
     context.socket().notify('game:over', { roundId: 'r1', reason: 'last_player', winner: alice })
-    context.socket().notify('game:restarted', { roundId: 'r2', players: [alice, bob] })
+    context
+      .socket()
+      .notify('game:restarted', { roundId: 'r2', mode: 'classic', players: [alice, bob] })
     givePieces(context, 3, 'O', 'r2')
     drop(context)
     expect(context.socket().last('spectrum:update').payload).toMatchObject({
@@ -676,7 +739,9 @@ describe('createSocketRoom: scores', () => {
     const context = await playing()
     clearTwoLines(context)
     const late = context.socket().last('game:linesCleared')
-    context.socket().notify('game:restarted', { roundId: 'r2', players: [alice, bob] })
+    context
+      .socket()
+      .notify('game:restarted', { roundId: 'r2', mode: 'classic', players: [alice, bob] })
     late.answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
     await flush()
     expect(score(context, alice.playerId)).toBe(0)
@@ -692,7 +757,9 @@ describe('createSocketRoom: scores', () => {
     })
     context.socket().notify('game:over', { roundId: 'r1', reason: 'last_player', winner: bob })
     expect(score(context, bob.playerId)).toBe(800)
-    context.socket().notify('game:restarted', { roundId: 'r2', players: [alice, bob] })
+    context
+      .socket()
+      .notify('game:restarted', { roundId: 'r2', mode: 'classic', players: [alice, bob] })
     expect(score(context, bob.playerId)).toBe(0)
   })
 

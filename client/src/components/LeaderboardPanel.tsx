@@ -2,6 +2,7 @@ import type { LeaderboardEntry } from '@red-tetris/shared'
 import { useEffect, useRef, useState } from 'react'
 import { fetchLeaderboard } from '../net/leaderboard'
 import { PANEL_TITLE, SECONDARY_BUTTON, SMALL_HEADER_BUTTON } from '../theme/ui'
+import { FastTag } from './FastTag'
 import { formatScore } from './formatScore'
 import { useModalKeys } from './useModalKeys'
 
@@ -46,14 +47,7 @@ function Entry({ entry, rank }: { readonly entry: LeaderboardEntry; readonly ran
           >
             {entry.playerName}
           </span>
-          {entry.mode === 'increased_gravity' && (
-            <span
-              title="Increased gravity"
-              className="shrink-0 rounded border border-crt-accent/60 px-1.5 font-sans text-[0.65rem] font-bold uppercase text-crt-accent"
-            >
-              Fast
-            </span>
-          )}
+          {entry.mode === 'increased_gravity' && <FastTag />}
         </span>
         <time dateTime={entry.completedAt} className="font-sans text-xs text-neutral-400">
           {formatDate(entry.completedAt)}

@@ -142,6 +142,50 @@ describe('useGameLoop: falling and locking', () => {
   })
 })
 
+describe('useGameLoop: speed of each mode', () => {
+  // The protocol's intervals, written out so a changed constant fails here.
+  it.each([
+    ['classic', 500],
+    ['increased_gravity', 250],
+  ] as const)('%s drops and locks on a %i ms tick', async (mode, interval) => {
+    const { store, play } = setup()
+    act(() => {
+      store.dispatch(roundStarted({ roundId: 'r1', players: [], mode }))
+    })
+    await flush()
+    await flush(interval - 1)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+
+    // 18 ticks to the floor, one to touch it, one to lock.
+    await flush(18 * interval)
+    expect(play().grounded).toBe(true)
+    await flush(interval - 1)
+    expect(boardToRows(play().board)).toEqual([])
+    await flush(1)
+    expect(boardToRows(play().board)).toEqual(['....OO....', '....OO....'])
+  })
+
+  it('changes speed when the next round has another mode, with one timer', async () => {
+    const { store, play } = setup()
+    act(() => {
+      store.dispatch(roundStarted({ roundId: 'r1', players: [], mode: 'increased_gravity' }))
+    })
+    await flush()
+    act(() => {
+      store.dispatch(gameOver({ roundId: 'r1', reason: 'solo_top_out', winner: null }))
+      store.dispatch(roundStarted({ roundId: 'r2', players: [], mode: 'classic' }))
+    })
+    await flush()
+    expect(vi.getTimerCount()).toBe(1)
+    await flush(499)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+  })
+})
+
 describe('useGameLoop: keys', () => {
   it('moves left and right', async () => {
     const { store, play } = setup()
