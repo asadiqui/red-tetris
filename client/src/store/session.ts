@@ -20,6 +20,7 @@ import {
   playerJoined,
   playerLeft,
   roundStarted,
+  scoreUpdated,
   spectrumUpdated,
   type ClientError,
   type ConnectionStatus,
@@ -27,7 +28,7 @@ import {
 
 export type SessionPhase = 'idle' | 'joining' | RoomPhase | 'locked' | 'error' | 'disconnected'
 
-export type SessionPlayer = Player & { readonly spectrum: Spectrum }
+export type SessionPlayer = Player & { readonly spectrum: Spectrum; readonly score: number }
 
 export type SessionState = {
   readonly connection: ConnectionStatus
@@ -63,6 +64,7 @@ const toSessionPlayer = (player: Player | RoomPlayer): SessionPlayer => ({
   host: player.host,
   active: player.active,
   spectrum: ('spectrum' in player ? player.spectrum : null) ?? ZERO_SPECTRUM,
+  score: 0,
 })
 
 const updatePlayer = (
@@ -146,6 +148,7 @@ export const sessionReducer = (
         ...member,
         active: inRound.has(member.playerId),
         spectrum: ZERO_SPECTRUM,
+        score: 0,
       })),
     }
   }
@@ -153,6 +156,12 @@ export const sessionReducer = (
   if (spectrumUpdated.match(action)) {
     return action.payload.roundId === state.roundId
       ? updatePlayer(state, action.payload.playerId, { spectrum: action.payload.heights })
+      : state
+  }
+
+  if (scoreUpdated.match(action)) {
+    return action.payload.roundId === state.roundId
+      ? updatePlayer(state, action.payload.playerId, { score: action.payload.totalScore })
       : state
   }
   if (playerEliminated.match(action)) {

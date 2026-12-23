@@ -1,4 +1,8 @@
-import type { Ack, CommandName, NotificationName, ServerToClientEvents } from '@red-tetris/shared'
+import type {
+  Ack,
+  BonusScoreServerToClientEvents as ServerToClientEvents,
+  CommandName,
+} from '@red-tetris/shared'
 import { vi } from 'vitest'
 import type { CommandData, CommandPayload, RoomSocket } from '../net/commands'
 
@@ -46,7 +50,7 @@ export const createFakeSocket = () => {
       if (command === undefined) throw new Error(`No ${event} was sent`)
       return command
     },
-    notify: <K extends NotificationName>(
+    notify: <K extends keyof ServerToClientEvents>(
       event: K,
       payload: Parameters<ServerToClientEvents[K]>[0],
     ) => fire(event, payload),

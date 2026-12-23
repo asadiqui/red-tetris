@@ -14,6 +14,7 @@ import {
   playerJoined,
   playerLeft,
   roundStarted,
+  scoreUpdated,
   spectrumUpdated,
 } from './actions'
 import { initialSessionState, sessionReducer, ZERO_SPECTRUM, type SessionState } from './session'
@@ -335,5 +336,74 @@ describe('joinSucceeded after an earlier room', () => {
     expect(rejoined.phase).toBe('over')
     expect(rejoined.winner).toBeNull()
     expect(rejoined.gameOverReason).toBeNull()
+  })
+})
+
+describe('sessionReducer: scores', () => {
+  const inRound = () =>
+    sessionReducer(
+      sessionReducer(initialSessionState, joinSucceeded(joinData)),
+      roundStarted({
+        roundId: ROUND,
+        players: joinData.players.map(({ playerId, playerName }) => ({ playerId, playerName })),
+      }),
+    )
+  const scoreOf = (state: SessionState, playerId: string) =>
+    state.players.find((member) => member.playerId === playerId)?.score
+
+  it('starts every member of a joined room at 0', () => {
+    const state = sessionReducer(initialSessionState, joinSucceeded(joinData))
+    expect(state.players.map((member) => member.score)).toEqual(joinData.players.map(() => 0))
+  })
+
+  it('starts a player who joins later at 0', () => {
+    const state = sessionReducer(
+      sessionReducer(initialSessionState, joinSucceeded(joinData)),
+      playerJoined({
+        player: { playerId: 'carol', playerName: 'Carol', host: false, active: true },
+      }),
+    )
+    expect(scoreOf(state, 'carol')).toBe(0)
+  })
+
+  it('sets the total for the current round only', () => {
+    const state = deepFreeze(inRound())
+    expect(
+      scoreOf(
+        sessionReducer(state, scoreUpdated({ roundId: ROUND, playerId: 'bob', totalScore: 500 })),
+        'bob',
+      ),
+    ).toBe(500)
+    expect(
+      sessionReducer(state, scoreUpdated({ roundId: 'other', playerId: 'bob', totalScore: 500 })),
+    ).toBe(state)
+  })
+
+  it('ignores a score before any round', () => {
+    const state = sessionReducer(initialSessionState, joinSucceeded(joinData))
+    expect(
+      sessionReducer(state, scoreUpdated({ roundId: ROUND, playerId: 'bob', totalScore: 100 })),
+    ).toEqual(state)
+  })
+
+  it('ignores a score for a player who is not in the room', () => {
+    const state = inRound()
+    const next = sessionReducer(
+      state,
+      scoreUpdated({ roundId: ROUND, playerId: 'ghost', totalScore: 100 }),
+    )
+    expect(next.players).toEqual(state.players)
+  })
+
+  it('resets every score when the next round starts', () => {
+    const scored = sessionReducer(
+      inRound(),
+      scoreUpdated({ roundId: ROUND, playerId: 'bob', totalScore: 800 }),
+    )
+    const next = sessionReducer(
+      scored,
+      roundStarted({ roundId: 'round-2', players: [{ playerId: 'bob', playerName: 'Bob' }] }),
+    )
+    expect(next.players.map((member) => member.score)).toEqual(next.players.map(() => 0))
   })
 })

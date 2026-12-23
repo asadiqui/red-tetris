@@ -590,6 +590,121 @@ describe('createSocketRoom: reports to the server', () => {
   })
 })
 
+describe('createSocketRoom: scores', () => {
+  const score = (setup: Setup, playerId: string) =>
+    setup.store.getState().session.players.find((member) => member.playerId === playerId)?.score
+
+  it('starts every player at 0 when the round starts', async () => {
+    const context = await playing()
+    expect([score(context, alice.playerId), score(context, bob.playerId)]).toEqual([0, 0])
+  })
+
+  it('shows the total from score:updated for the current round', async () => {
+    const context = await playing()
+    context.socket().notify('score:updated', {
+      roundId: 'r1',
+      ...bob,
+      scoreAwarded: 300,
+      totalScore: 400,
+    })
+    expect(score(context, bob.playerId)).toBe(400)
+  })
+
+  it('ignores score:updated for another round', async () => {
+    const context = await playing()
+    context.socket().notify('score:updated', {
+      roundId: 'old',
+      ...bob,
+      scoreAwarded: 100,
+      totalScore: 100,
+    })
+    expect(score(context, bob.playerId)).toBe(0)
+  })
+
+  it('takes your own total from the line-clear acknowledgement', async () => {
+    const context = await playing()
+    clearTwoLines(context)
+    context
+      .socket()
+      .last('game:linesCleared')
+      .answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    await flush()
+    expect(score(context, alice.playerId)).toBe(300)
+  })
+
+  it('keeps the same total when the notification repeats the acknowledgement', async () => {
+    const context = await playing()
+    clearTwoLines(context)
+    context
+      .socket()
+      .last('game:linesCleared')
+      .answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    await flush()
+    context.socket().notify('score:updated', {
+      roundId: 'r1',
+      ...alice,
+      scoreAwarded: 300,
+      totalScore: 300,
+    })
+    expect(score(context, alice.playerId)).toBe(300)
+  })
+
+  it('keeps 0 when a server without scoring acknowledges only the penalty', async () => {
+    const context = await playing()
+    clearTwoLines(context)
+    context
+      .socket()
+      .last('game:linesCleared')
+      .answer({ ok: true, data: { penaltyCount: 1 } } as never)
+    await flush()
+    expect(score(context, alice.playerId)).toBe(0)
+    expect(context.store.getState().session.lastError).toBeNull()
+  })
+
+  it('keeps the score when a line clear is refused', async () => {
+    const context = await playing()
+    clearTwoLines(context)
+    context
+      .socket()
+      .last('game:linesCleared')
+      .answer({ ok: false, error: { code: 'GAME_NOT_RUNNING', message: 'over' } })
+    await flush()
+    expect(score(context, alice.playerId)).toBe(0)
+  })
+
+  it('ignores an acknowledgement that arrives after the next round started', async () => {
+    const context = await playing()
+    clearTwoLines(context)
+    const late = context.socket().last('game:linesCleared')
+    context.socket().notify('game:restarted', { roundId: 'r2', players: [alice, bob] })
+    late.answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    await flush()
+    expect(score(context, alice.playerId)).toBe(0)
+  })
+
+  it('keeps final scores after game:over and resets them at the next round', async () => {
+    const context = await playing()
+    context.socket().notify('score:updated', {
+      roundId: 'r1',
+      ...bob,
+      scoreAwarded: 800,
+      totalScore: 800,
+    })
+    context.socket().notify('game:over', { roundId: 'r1', reason: 'last_player', winner: bob })
+    expect(score(context, bob.playerId)).toBe(800)
+    context.socket().notify('game:restarted', { roundId: 'r2', players: [alice, bob] })
+    expect(score(context, bob.playerId)).toBe(0)
+  })
+
+  it('ignores score:updated from a socket that is no longer current', async () => {
+    const context = await playing()
+    const old = context.socket()
+    context.room.dispose()
+    old.notify('score:updated', { roundId: 'r1', ...bob, scoreAwarded: 100, totalScore: 100 })
+    expect(score(context, bob.playerId)).toBe(0)
+  })
+})
+
 describe('createSocketRoom: losing the connection', () => {
   it('shows the connection-lost screen when the server closes the socket', async () => {
     const context = await playing()
