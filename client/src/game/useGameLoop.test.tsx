@@ -7,6 +7,7 @@ import type { PieceType } from '../engine/types'
 import { gameOver, roundStarted } from '../store/actions'
 import { initialPlayState } from '../store/play'
 import { initialSessionState } from '../store/session'
+import { initialSettingsState } from '../store/settings'
 import { makeStore, type RootState } from '../store/store'
 import { boardFromRows, boardToRows } from '../test/boardArt'
 import { alwaysPick, deferred } from '../test/pieces'
@@ -120,6 +121,7 @@ describe('useGameLoop: falling and locking', () => {
     const board = boardFromRows(['....XX....', ...Array<string>(9).fill('..........')])
     const preloaded: RootState = {
       session: initialSessionState,
+      settings: initialSettingsState,
       play: { ...initialPlayState, roundId: 'r1', board },
     }
     const { play } = setup({ preloaded })
@@ -189,6 +191,7 @@ describe('useGameLoop: keys', () => {
   it('clears a full line on hard drop', async () => {
     const preloaded: RootState = {
       session: initialSessionState,
+      settings: initialSettingsState,
       play: {
         ...initialPlayState,
         roundId: 'r1',
@@ -234,6 +237,7 @@ describe('useGameLoop: keys', () => {
 describe('useGameLoop: stopping', () => {
   const toppedOutState = (): RootState => ({
     session: initialSessionState,
+    settings: initialSettingsState,
     play: {
       ...initialPlayState,
       roundId: 'r1',
@@ -260,6 +264,7 @@ describe('useGameLoop: stopping', () => {
     )
     const preloaded: RootState = {
       session: initialSessionState,
+      settings: initialSettingsState,
       play: { ...initialPlayState, roundId: 'r1', board: blocked },
     }
     const { play } = setup({ preloaded })

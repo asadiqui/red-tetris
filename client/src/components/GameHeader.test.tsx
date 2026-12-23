@@ -30,11 +30,6 @@ describe('GameHeader', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Red Tetris' })).toHaveClass('sr-only')
   })
 
-  it('has no settings button', () => {
-    renderHeader('red')
-    expect(screen.queryByRole('button', { name: /settings/i })).not.toBeInTheDocument()
-  })
-
   it('hides the room, connection and Leave on pages without a room', () => {
     renderHeader(null)
     expect(screen.queryByText(/Room:/)).not.toBeInTheDocument()
@@ -123,6 +118,50 @@ describe('GameHeader', () => {
       renderHeader('red', { phase: 'running', toppedOut: true })
       await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
       expect(screen.queryByRole('button', { name: 'Leave and forfeit?' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('settings', () => {
+    it.each([
+      ['the landing page', null, 'idle'],
+      ['the landing page after a round', null, 'running'],
+      ['a waiting room', 'red', 'waiting'],
+      ['a finished round', 'red', 'over'],
+    ] as const)('offers Settings on %s', (_label, room, phase) => {
+      renderHeader(room, { phase })
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute(
+        'aria-haspopup',
+        'dialog',
+      )
+    })
+
+    it.each([
+      ['while playing', false],
+      ['after topping out', true],
+    ])('hides Settings during a round %s', (_label, toppedOut) => {
+      renderHeader('red', { phase: 'running', toppedOut })
+      expect(screen.queryByRole('button', { name: 'Settings' })).not.toBeInTheDocument()
+    })
+
+    it('opens the settings dialog, where a palette can be chosen', async () => {
+      const { store } = renderHeader('red')
+      await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      await userEvent.click(screen.getByRole('radio', { name: /Colorblind safe/ }))
+      expect(store.getState().settings.palette).toBe('colorblind')
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+
+    it('closes an open settings dialog when the round starts', async () => {
+      const { store } = renderHeader('red')
+      await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+      expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+
+      act(() => {
+        store.dispatch(roundStarted({ roundId: 'r1', players: [] }))
+      })
+
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
   })
 })
