@@ -1,7 +1,7 @@
-import { act, screen } from '@testing-library/react'
+import { act, screen, waitForElementToBeRemoved } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { roundStarted, type ConnectionStatus } from '../store/actions'
 import type { SessionPhase } from '../store/session'
 import { renderWithStore } from '../test/renderWithStore'
@@ -161,6 +161,56 @@ describe('GameHeader', () => {
         store.dispatch(roundStarted({ roundId: 'r1', players: [] }))
       })
 
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('leaderboard', () => {
+    const openLeaderboard = async () => {
+      vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ entries: [] })))
+      await userEvent.click(screen.getByRole('button', { name: 'Leaderboard' }))
+      return screen.findByText(/No scores yet/)
+    }
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it.each([
+      ['the landing page', null, 'idle'],
+      ['the landing page after a round', null, 'running'],
+      ['a waiting room', 'red', 'waiting'],
+      ['a finished round', 'red', 'over'],
+    ] as const)('is offered on %s', (_label, room, phase) => {
+      renderHeader(room, { phase })
+      expect(screen.getByRole('button', { name: 'Leaderboard' })).toHaveAttribute(
+        'aria-haspopup',
+        'dialog',
+      )
+    })
+
+    it.each([
+      ['while playing', false],
+      ['after topping out', true],
+    ])('is hidden during a round %s', (_label, toppedOut) => {
+      renderHeader('red', { phase: 'running', toppedOut })
+      expect(screen.queryByRole('button', { name: 'Leaderboard' })).not.toBeInTheDocument()
+    })
+
+    it('opens from the header, then closes and gives focus back to its button', async () => {
+      renderHeader('red')
+      await openLeaderboard()
+      await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+      await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
+      expect(screen.getByRole('button', { name: 'Leaderboard' })).toHaveFocus()
+    })
+
+    it('disappears at once when the round starts', async () => {
+      const { store } = renderHeader('red')
+      await openLeaderboard()
+      act(() => {
+        store.dispatch(roundStarted({ roundId: 'r1', players: [] }))
+      })
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
   })

@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { useSelector } from 'react-redux'
 import type { ConnectionStatus } from '../store/actions'
 import type { RootState } from '../store/store'
 import { SMALL_HEADER_BUTTON } from '../theme/ui'
 import { CopyButton } from './CopyButton'
 import { HowToPlay } from './HowToPlay'
+import { LeaderboardPanel } from './LeaderboardPanel'
 import { LeaveButton } from './LeaveButton'
 import { SettingsPanel } from './SettingsPanel'
 
@@ -66,12 +67,15 @@ export function GameHeader({ room }: GameHeaderProps) {
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false)
+  const closeLeaderboard = useCallback(() => setLeaderboardOpen(false), [])
 
   const inRound = room !== null && phase === 'running'
 
-  // Both dialogs are hidden during a round, so game keys never land behind one.
+  // Dialogs are closed during a round, so game keys never land behind one.
   if (helpOpen && inRound) setHelpOpen(false)
   if (settingsOpen && inRound) setSettingsOpen(false)
+  if (leaderboardOpen && inRound) setLeaderboardOpen(false)
 
   return (
     <header className="relative z-50 w-full">
@@ -79,6 +83,16 @@ export function GameHeader({ room }: GameHeaderProps) {
         <h1 className="sr-only">Red Tetris</h1>
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
           {room !== null && <RoomStatus room={room} />}
+          {!inRound && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setLeaderboardOpen(true)}
+              className={`${SMALL_HEADER_BUTTON} shrink-0`}
+            >
+              Leaderboard
+            </button>
+          )}
           {!inRound && (
             <button
               type="button"
@@ -103,6 +117,7 @@ export function GameHeader({ room }: GameHeaderProps) {
         </div>
       </div>
       {helpOpen && <HowToPlay onClose={() => setHelpOpen(false)} />}
+      {leaderboardOpen && <LeaderboardPanel onClose={closeLeaderboard} />}
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
     </header>
   )

@@ -450,3 +450,37 @@ body {
     animation: none;
   }
 }
+
+.side-panel-backdrop {
+  animation: overlay-fade ease-out;
+}
+.side-panel {
+  animation: side-panel-in ease-out;
+}
+.side-panel-backdrop[data-closing='true'] {
+  animation: side-panel-fade-out ease-in forwards;
+}
+.side-panel[data-closing='true'] {
+  animation: side-panel-out ease-in forwards;
+}
+@keyframes side-panel-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+@keyframes side-panel-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes side-panel-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side-panel-backdrop,
+  .side-panel {
+    animation: none;
+  }
+}

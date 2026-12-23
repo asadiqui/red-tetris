@@ -2,7 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import tailwindcss from '@tailwindcss/vite'
 
-// Dev server forwards Socket.IO traffic to the game server.
+// Dev server forwards Socket.IO traffic and the leaderboard to the game server.
 const SERVER_URL = process.env.VITE_SERVER_URL ?? 'http://localhost:3004'
 
 // https://vite.dev/config/
@@ -11,6 +11,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/socket.io': { target: SERVER_URL, ws: true },
+      '/leaderboard.json': SERVER_URL,
     },
   },
   test: {

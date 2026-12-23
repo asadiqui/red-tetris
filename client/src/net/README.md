@@ -8,6 +8,7 @@ Connects a room screen to the game server over Socket.IO, following `docs/protoc
 - `commands.ts`: `createCommandSender(socket)` with `send(name, body)` and `close()`. `send` adds a `requestId` to every command except `piece:request` and resolves with the acknowledgement. Request IDs are `<command>-<n>`, with `n` counting from 1 per connection, so they are unique within the connection (section 2). `close()` rejects every command still waiting with `ConnectionClosedError`, and later sends reject at once.
 - `errors.ts`: `ConnectionClosedError`, and `CommandFailedError`, which carries the server's `{ code, message }`.
 - `socketRoom.ts`: `createSocketRoom(openSocket)`, a `ConnectRoom` (see `src/game/roomCommands.ts`) backed by a socket.
+- `leaderboard.ts`: `fetchLeaderboard(signal)`, the only plain HTTP request. It gets `/leaderboard.json?limit=50` (section 9.3; the Vite dev server forwards it too) and rejects on a network failure, an HTTP error, a malformed reply or no answer within 10 s.
 
 ## Behavior
 

@@ -10,11 +10,15 @@
 
 `GameHeader` has no logo (the landing page shows the logo and wordmark); its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
 
-| Where                 | How to play (?)              | Leave                                                                                          |
-| --------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| Landing, invalid page | shown                        | not shown                                                                                      |
-| Room, outside a round | shown                        | one click                                                                                      |
-| Room, in a round      | hidden; an open panel closes | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
+| Where                 | Leaderboard, Settings, How to play (?) | Leave                                                                                          |
+| --------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Landing, invalid page | shown                                  | not shown                                                                                      |
+| Room, outside a round | shown                                  | one click                                                                                      |
+| Room, in a round      | hidden; an open panel closes           | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
+
+The three panels are modal dialogs and share `useModalKeys` (`src/components/useModalKeys.ts`): focus moves in on open, Tab stays inside, Escape closes, and focus returns to the opener.
+
+Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right and out again before it is removed; with reduced motion, or when a round starts, it goes at once. It loads the server's top 50 each time it opens and on Refresh, shows 10, and Show more reveals 10 more at a time. A failed load shows an error and "Try again", and keeps any scores already shown. Names are not accounts, so no row is marked as yours.
 
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 
