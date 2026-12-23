@@ -27,6 +27,7 @@ export const member = (
   host: false,
   active: true,
   spectrum: ZERO_SPECTRUM,
+  score: 0,
   ...change,
 })
 

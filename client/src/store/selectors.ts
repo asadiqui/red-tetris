@@ -27,3 +27,10 @@ export const selectOpponents = createSelector(
 
 export const selectNextPieceType = (state: RootState): PieceType | null =>
   state.play.buffer[0]?.type ?? null
+
+export const selectOwnScore = (state: RootState): number => selectSelf(state)?.score ?? 0
+
+export const selectRankedScores = createSelector(
+  [(state: RootState) => state.session.players],
+  (players) => [...players].sort((a, b) => b.score - a.score),
+)

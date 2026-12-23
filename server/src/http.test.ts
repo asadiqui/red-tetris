@@ -1,11 +1,14 @@
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { InMemoryScoreStore, JsonScoreStore, type CompletedRoundScore, type ScoreStore } from "./bonus/score-store.js";
 import { createGameServer } from "./index.js";
 
 describe("HTTP client serving", () => {
   let buildDirectory: string | undefined;
+  let scoreFilePath: string | undefined;
   let currentServer: ReturnType<typeof createGameServer> | undefined;
 
   afterEach(async () => {
@@ -19,9 +22,14 @@ describe("HTTP client serving", () => {
       buildDirectory = undefined;
       await rm(directory, { recursive: true, force: true });
     }
+    if (scoreFilePath) {
+      const filePath = scoreFilePath;
+      scoreFilePath = undefined;
+      await rm(filePath, { force: true });
+    }
   });
 
-  async function setup(withBuild = true) {
+  async function setup(withBuild = true, scoreStore?: ScoreStore) {
     buildDirectory = await mkdtemp(join(tmpdir(), "red-tetris-client-"));
     if (withBuild) {
       await mkdir(join(buildDirectory, "assets"));
@@ -34,6 +42,7 @@ describe("HTTP client serving", () => {
         "window.redTetris = true",
       );
       await writeFile(join(buildDirectory, "favicon.svg"), "<svg></svg>");
+      await writeFile(join(buildDirectory, "leaderboard.json"), '{"static":true}');
       await writeFile(join(buildDirectory, ".env"), "SECRET=do-not-serve");
       await writeFile(
         join(buildDirectory, "assets", "app.js.map"),
@@ -51,6 +60,7 @@ describe("HTTP client serving", () => {
       undefined,
       undefined,
       buildDirectory,
+      scoreStore,
     );
     await new Promise<void>((resolve, reject) => {
       currentServer!.httpServer.once("error", reject);
@@ -164,5 +174,140 @@ describe("HTTP client serving", () => {
     const unavailable = await fetch(baseUrl);
     expect(unavailable.status).toBe(503);
     expect(await unavailable.text()).toContain("Client build is unavailable");
+  });
+
+  it("returns an empty leaderboard as JSON and takes precedence over a static file", async () => {
+    const baseUrl = await setup();
+    const response = await fetch(`${baseUrl}/leaderboard.json`);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(await response.json()).toEqual({ entries: [] });
+  });
+
+  it("orders results stably, applies the default and requested limits, and exposes only contract fields", async () => {
+    const store = new InMemoryScoreStore();
+    const entries = Array.from({ length: 12 }, (_, index): CompletedRoundScore => ({
+      roundId: `round-${String(index).padStart(2, "0")}`,
+      playerId: `player-${String(index).padStart(2, "0")}`,
+      playerName: `Player ${index}`,
+      score: index < 4 ? 100 : 100 + index,
+      completedAt: index < 4
+        ? "2026-12-22T12:00:00.000Z"
+        : new Date(Date.UTC(2026, 11, index + 1)).toISOString(),
+      mode: index % 2 === 0 ? "classic" : "increased_gravity",
+    }));
+    await store.recordCompletedRound(entries);
+    const baseUrl = await setup(true, store);
+
+    const defaultResponse = await fetch(`${baseUrl}/leaderboard.json`);
+    const defaultBody = await defaultResponse.json();
+    expect(defaultResponse.status).toBe(200);
+    expect(defaultBody.entries).toHaveLength(10);
+    expect(defaultBody.entries[0]).toEqual({
+      playerName: "Player 11",
+      score: 111,
+      completedAt: "2026-12-12T00:00:00.000Z",
+      mode: "increased_gravity",
+    });
+    const full = await fetch(`${baseUrl}/leaderboard.json?limit=50`);
+    const fullBody = await full.json();
+    expect(fullBody.entries.slice(-4).map((entry: { playerName: string }) => entry.playerName)).toEqual([
+      "Player 0", "Player 1", "Player 2", "Player 3",
+    ]);
+    expect(defaultBody.entries[0]).not.toHaveProperty("roundId");
+    expect(defaultBody.entries[0]).not.toHaveProperty("playerId");
+
+    const one = await fetch(`${baseUrl}/leaderboard.json?limit=1`);
+    expect((await one.json()).entries).toHaveLength(1);
+    expect(fullBody.entries).toHaveLength(12);
+  });
+
+  it("rejects malformed, out-of-range, fractional, and repeated limits with typed JSON", async () => {
+    const baseUrl = await setup();
+    const queries = ["limit=", "limit=0", "limit=51", "limit=-1", "limit=abc", "limit=1.5", "limit=1&limit=2"];
+
+    for (const query of queries) {
+      const response = await fetch(`${baseUrl}/leaderboard.json?${query}`);
+      expect(response.status, query).toBe(400);
+      expect(response.headers.get("content-type"), query).toBe("application/json; charset=utf-8");
+      expect(await response.json(), query).toEqual({
+        error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
+      });
+    }
+  });
+
+  it("returns no more than the maximum of 50 entries", async () => {
+    const entries = Array.from({ length: 55 }, (_, index): CompletedRoundScore => ({
+      roundId: `round-${index}`,
+      playerId: `player-${index}`,
+      playerName: `Player ${index}`,
+      score: index,
+      completedAt: "2026-12-22T12:00:00.000Z",
+      mode: "classic",
+    }));
+    const store: ScoreStore = {
+      recordCompletedRound: async () => {},
+      readAll: async () => entries,
+      flush: async () => {},
+    };
+    const baseUrl = await setup(true, store);
+    const response = await fetch(`${baseUrl}/leaderboard.json?limit=50`);
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.entries).toHaveLength(50);
+    expect(body.entries[0].playerName).toBe("Player 54");
+  });
+
+  it("loads persisted results through a new server score-store instance", async () => {
+    const scorePath = join(tmpdir(), `red-tetris-leaderboard-${randomUUID()}.json`);
+    scoreFilePath = scorePath;
+    const persisted = new JsonScoreStore(scorePath);
+    const result: CompletedRoundScore = {
+      roundId: "persisted-round",
+      playerId: "persisted-player",
+      playerName: "Persisted Player",
+      score: 2400,
+      completedAt: "2026-12-22T20:00:00.000Z",
+      mode: "classic",
+    };
+    await persisted.recordCompletedRound([result]);
+    const baseUrl = await setup(true, new JsonScoreStore(scorePath));
+
+    const response = await fetch(`${baseUrl}/leaderboard.json?limit=1`);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      entries: [{
+        playerName: "Persisted Player",
+        score: 2400,
+        completedAt: "2026-12-22T20:00:00.000Z",
+        mode: "classic",
+      }],
+    });
+  });
+
+  it("returns a generic server error when leaderboard storage fails", async () => {
+    const failingStore: ScoreStore = {
+      recordCompletedRound: async () => {},
+      readAll: async () => { throw new Error("/private/scores/secret.json: permission denied"); },
+      flush: async () => {},
+    };
+    const baseUrl = await setup(true, failingStore);
+    const response = await fetch(`${baseUrl}/leaderboard.json`);
+
+    expect(response.status).toBe(500);
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(await response.json()).toEqual({
+      error: { code: "INTERNAL_ERROR", message: "Unable to read the leaderboard." },
+    });
+  });
+
+  it("handles HEAD for the leaderboard without returning a body", async () => {
+    const baseUrl = await setup();
+    const response = await fetch(`${baseUrl}/leaderboard.json`, { method: "HEAD" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/json; charset=utf-8");
+    expect(await response.text()).toBe("");
   });
 });

@@ -3,9 +3,15 @@ import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
 import { NextPiece } from '../components/NextPiece'
+import { ScorePanel } from '../components/ScorePanel'
 import type { PieceSource } from '../game/pieceSource'
 import { useGameLoop } from '../game/useGameLoop'
-import { selectNextPieceType, selectOpponents, selectVisibleBoard } from '../store/selectors'
+import {
+  selectNextPieceType,
+  selectOpponents,
+  selectOwnScore,
+  selectVisibleBoard,
+} from '../store/selectors'
 import type { RootState } from '../store/store'
 import { PANEL } from '../theme/ui'
 
@@ -17,6 +23,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
   const board = useSelector(selectVisibleBoard)
   const nextPiece = useSelector(selectNextPieceType)
   const opponents = useSelector(selectOpponents)
+  const ownScore = useSelector(selectOwnScore)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
   useGameLoop(pieceSource)
 
@@ -34,6 +41,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
       <Arena
         board={<Board board={board} />}
         next={<NextPiece type={nextPiece} />}
+        score={<ScorePanel score={ownScore} />}
         opponents={opponents}
         roundRunning
       />

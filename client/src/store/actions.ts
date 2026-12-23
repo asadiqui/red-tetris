@@ -12,6 +12,7 @@ import type {
   RoomJoinPayload,
   RoomPlayerJoinedPayload,
   RoomPlayerLeftPayload,
+  ScoreUpdatedPayload,
   SpectrumUpdatedPayload,
 } from '@red-tetris/shared'
 
@@ -29,6 +30,8 @@ export const playerLeft = createAction<RoomPlayerLeftPayload>('session/playerLef
 export const hostChanged = createAction<RoomHostChangedPayload>('session/hostChanged')
 export const spectrumUpdated = createAction<SpectrumUpdatedPayload>('session/spectrumUpdated')
 export const playerEliminated = createAction<PlayerEliminatedPayload>('session/playerEliminated')
+export type ScoreUpdate = Pick<ScoreUpdatedPayload, 'roundId' | 'playerId' | 'totalScore'>
+export const scoreUpdated = createAction<ScoreUpdate>('session/scoreUpdated')
 export const errorReported = createAction<ClientError>('session/errorReported')
 
 export const roundStarted = createAction<GameRoundData>('round/started')

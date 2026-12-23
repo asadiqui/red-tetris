@@ -1,6 +1,7 @@
 import { BOARD_HEIGHT } from '../engine/constants'
 import type { SessionPlayer } from '../store/session'
 import { CyberFrame } from './CyberFrame'
+import { formatScore } from './formatScore'
 import type { OpponentSide } from './opponentSides'
 
 type OpponentListProps = {
@@ -18,7 +19,6 @@ type SpectrumProps = {
   readonly player: SessionPlayer
 }
 
-// Ten column heights as bars, tallest at BOARD_HEIGHT. The session already turns a null spectrum into zeros.
 function Spectrum({ player }: SpectrumProps) {
   return (
     <div
@@ -64,6 +64,13 @@ function OpponentCard({ player, roundRunning }: OpponentCardProps) {
             <span className={`${TAG} border-crt-accent/60 text-crt-accent`}>Host</span>
           )}
           {out && <span className={`${TAG} border-neutral-600 text-neutral-400`}>Out</span>}
+          <span
+            data-testid="opponent-score"
+            className="shrink-0 font-mono text-sm font-bold tabular-nums text-neutral-200"
+          >
+            <span className="sr-only">score </span>
+            {formatScore(player.score)}
+          </span>
         </div>
         <Spectrum player={player} />
       </CyberFrame>

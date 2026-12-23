@@ -344,6 +344,41 @@ describe('client against the real server (protocol section 7)', () => {
 
 // Issue #37: the client refuses exactly the player names whose address the server
 // would answer with 404, so a name the client accepts always loads the app.
+describe('scores from the real server (bonus A2)', () => {
+  const scoreSeenBy = (viewer: Client, other: Client) => seenBy(viewer, other)?.score
+
+  it('every player sees the same totals, kept at game over and reset by a restart', async () => {
+    const url = await startServer(['O'])
+    const alice = await joined(joinRoom(url, 'scores', 'Alice'))
+    const bob = await joined(joinRoom(url, 'scores', 'Bob'))
+    alice.connection.commands.start()
+    await startPlaying(alice)
+    await startPlaying(bob)
+
+    // A 2-line clear is worth 300; the second one brings Alice to 600.
+    await clearTwoLines(alice)
+    await vi.waitFor(() => expect(scoreSeenBy(bob, alice)).toBe(300), WAIT)
+    expect(scoreSeenBy(alice, alice)).toBe(300)
+    await clearTwoLines(alice)
+    await vi.waitFor(() => expect(scoreSeenBy(bob, alice)).toBe(600), WAIT)
+    await vi.waitFor(() => expect(scoreSeenBy(alice, alice)).toBe(600), WAIT)
+    expect([scoreSeenBy(alice, bob), scoreSeenBy(bob, bob)]).toEqual([0, 0])
+
+    // Alice tops out, so Bob wins with fewer points; both keep the final totals.
+    await dropUntilToppedOut(alice)
+    await vi.waitFor(() => expect(session(bob).phase).toBe('over'), WAIT)
+    await vi.waitFor(() => expect(session(alice).phase).toBe('over'), WAIT)
+    expect(session(bob).winner?.playerName).toBe('Bob')
+    expect([scoreSeenBy(alice, alice), scoreSeenBy(bob, alice)]).toEqual([600, 600])
+
+    alice.connection.commands.restart()
+    await vi.waitFor(() => expect(session(bob).phase).toBe('running'), WAIT)
+    await vi.waitFor(() => expect(session(alice).phase).toBe('running'), WAIT)
+    expect([scoreSeenBy(alice, alice), scoreSeenBy(bob, alice)]).toEqual([0, 0])
+    expectNoClientErrors(alice, bob)
+  })
+})
+
 describe('player names and the file paths of the server', () => {
   // Written out here, not taken from the client's list, so a missing or extra entry
   // on either side fails: the extensions the server serves today, then common ones

@@ -1,6 +1,15 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type {
+  LeaderboardEntry,
+  LeaderboardErrorResponse,
+  LeaderboardResponse,
+} from "@red-tetris/shared";
+import {
+  compareLeaderboardScores,
+  type ScoreStore,
+} from "./bonus/score-store.js";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
@@ -29,6 +38,19 @@ const send = (
     "cache-control": "no-store",
   });
   response.end(body);
+};
+
+const sendJson = (
+  response: ServerResponse,
+  status: number,
+  body: LeaderboardResponse | LeaderboardErrorResponse,
+  headOnly: boolean,
+) => {
+  response.writeHead(status, {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store",
+  });
+  response.end(headOnly ? undefined : JSON.stringify(body));
 };
 
 const decodeSegments = (pathname: string): string[] => {
@@ -101,7 +123,7 @@ async function serveBuildFile(
   return true;
 }
 
-export function createHttpHandler(buildDirectory: string) {
+export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore) {
   return async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, {
@@ -112,16 +134,17 @@ export function createHttpHandler(buildDirectory: string) {
       return;
     }
 
-    let pathname: string;
+    let parsedUrl: URL;
     try {
       const requestTarget = request.url ?? "/";
-      pathname = requestTarget.startsWith("/")
-        ? new URL(`http://localhost${requestTarget}`).pathname
-        : new URL(requestTarget, "http://localhost").pathname;
+      parsedUrl = requestTarget.startsWith("/")
+        ? new URL(`http://localhost${requestTarget}`)
+        : new URL(requestTarget, "http://localhost");
     } catch {
       send(response, 400, "Bad request");
       return;
     }
+    const pathname = parsedUrl.pathname;
 
     if (pathname === "/health") {
       send(
@@ -130,6 +153,56 @@ export function createHttpHandler(buildDirectory: string) {
         JSON.stringify({ ok: true }),
         "application/json; charset=utf-8",
       );
+      return;
+    }
+
+    if (pathname === "/leaderboard.json") {
+      const headOnly = request.method === "HEAD";
+      const limitValues = parsedUrl.searchParams.getAll("limit");
+      let limit = 10;
+      if (limitValues.length > 1) {
+        sendJson(response, 400, {
+          error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
+        }, headOnly);
+        return;
+      }
+      if (limitValues.length === 1) {
+        const rawLimit = limitValues[0]!;
+        if (!/^\d+$/.test(rawLimit)) {
+          sendJson(response, 400, {
+            error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
+          }, headOnly);
+          return;
+        }
+        limit = Number(rawLimit);
+      }
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
+        sendJson(response, 400, {
+          error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
+        }, headOnly);
+        return;
+      }
+
+      try {
+        const storedEntries = await scoreStore.readAll();
+        const entries: LeaderboardEntry[] = [...storedEntries]
+          .sort(compareLeaderboardScores)
+          .slice(0, limit)
+          .map(({ playerName, score, completedAt, mode }) => ({
+            playerName,
+            score,
+            completedAt,
+            mode,
+          }));
+        sendJson(response, 200, { entries }, headOnly);
+      } catch {
+        sendJson(response, 500, {
+          error: {
+            code: "INTERNAL_ERROR",
+            message: "Unable to read the leaderboard.",
+          },
+        }, headOnly);
+      }
       return;
     }
 
