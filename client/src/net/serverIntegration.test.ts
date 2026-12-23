@@ -3,10 +3,11 @@
 // game server, running in this process. Each test is one contract fixture from
 // docs/protocol.md section 7. Nothing here is mocked: commands, acknowledgements and
 // notifications go over real Socket.IO connections.
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { PieceType } from '@red-tetris/shared'
 import { io } from 'socket.io-client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -425,5 +426,67 @@ describe('player names and the file paths of the server', () => {
     const response = await fetch(`${url}/red.png/bob`)
     expect(response.status).toBe(200)
     expect(await response.text()).toContain('<title>app</title>')
+  })
+})
+
+describe('the files index.html links to, served by the real server', () => {
+  const CLIENT_ROOT = fileURLToPath(new URL('../../', import.meta.url))
+
+  // The server sends X-Content-Type-Options: nosniff, so a browser trusts this header
+  // alone: a manifest sent as application/octet-stream would be ignored.
+  const EXPECTED_CONTENT_TYPE: Readonly<Record<string, RegExp>> = {
+    '.ico': /^image\/x-icon$/,
+    '.png': /^image\/png$/,
+    '.json': /^application\/(manifest\+)?json(;|$)/,
+  }
+
+  let buildDirectory: string | null = null
+
+  afterEach(async () => {
+    if (buildDirectory !== null) await rm(buildDirectory, { recursive: true, force: true })
+    buildDirectory = null
+  })
+
+  // A real server over a build made of the real index.html and public/ files,
+  // which Vite copies into the build unchanged.
+  const startServerWithPublicFiles = async (): Promise<string> => {
+    buildDirectory = await mkdtemp(join(tmpdir(), 'red-tetris-public-'))
+    await cp(join(CLIENT_ROOT, 'public'), buildDirectory, { recursive: true })
+    await cp(join(CLIENT_ROOT, 'index.html'), join(buildDirectory, 'index.html'))
+    const server = createGameServer(undefined, undefined, undefined, buildDirectory)
+    running.push(server)
+    await new Promise<void>((resolve) => server.httpServer.listen(0, '127.0.0.1', resolve))
+    const { port } = server.httpServer.address() as AddressInfo
+    return `http://127.0.0.1:${port}`
+  }
+
+  const linkedFiles = async (): Promise<string[]> => {
+    const html = await readFile(join(CLIENT_ROOT, 'index.html'), 'utf8')
+    return [...html.matchAll(/<link [^>]*href="([^"]+)"/g)].map((match) => match[1])
+  }
+
+  const expectServedAs = async (url: string, path: string) => {
+    const response = await fetch(`${url}${path}`)
+    const extension = path.slice(path.lastIndexOf('.'))
+    expect({ path, status: response.status }).toEqual({ path, status: 200 })
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(EXPECTED_CONTENT_TYPE[extension], `no expected type for ${path}`).toBeDefined()
+    expect(response.headers.get('content-type'), path).toMatch(EXPECTED_CONTENT_TYPE[extension])
+  }
+
+  it('serves every file index.html links to with a content type browsers accept', async () => {
+    const url = await startServerWithPublicFiles()
+    const files = await linkedFiles()
+    expect(files).toContain('/manifest.json')
+    for (const path of files) await expectServedAs(url, path)
+  })
+
+  it('serves the manifest as JSON naming the app, and every icon it lists', async () => {
+    const url = await startServerWithPublicFiles()
+    const response = await fetch(`${url}/manifest.json`)
+    const manifest = (await response.json()) as { name: string; icons: { src: string }[] }
+    expect(manifest.name).toBe('Red Tetris')
+    expect(manifest.icons.length).toBeGreaterThan(0)
+    for (const icon of manifest.icons) await expectServedAs(url, icon.src)
   })
 })

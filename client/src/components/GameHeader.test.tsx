@@ -70,13 +70,11 @@ describe('GameHeader', () => {
       ['the landing page after a round', null, 'running'],
       ['a waiting room', 'red', 'waiting'],
       ['a finished round', 'red', 'over'],
-    ] as const)('on %s the logo links home and How to Play is offered', (_label, room, phase) => {
+    ] as const)('on %s it shows How to Play and no logo', (_label, room, phase) => {
       renderHeader(room, { phase })
-      expect(screen.getByRole('link', { name: 'Red Tetris home' })).toHaveAttribute('href', '/')
-      expect(screen.getByRole('link', { name: 'Red Tetris home' })).toContainElement(
-        screen.getByTestId('logo-shine'),
-      )
       expect(screen.getByRole('button', { name: 'How to play' })).toBeInTheDocument()
+      expect(screen.queryByTestId('logo-image')).not.toBeInTheDocument()
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
     })
 
     it('opens and closes the How to Play panel', async () => {
@@ -95,11 +93,10 @@ describe('GameHeader', () => {
   })
 
   describe('during a round', () => {
-    it('shows the logo without a link and hides How to Play', () => {
+    it('shows no logo and hides How to Play', () => {
       renderHeader('red', { phase: 'running' })
-      expect(screen.getByTestId('header-logo')).toBeInTheDocument()
+      expect(screen.queryByTestId('logo-image')).not.toBeInTheDocument()
       expect(screen.queryByRole('link')).not.toBeInTheDocument()
-      expect(screen.queryByTestId('logo-shine')).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'How to play' })).not.toBeInTheDocument()
     })
 

@@ -1,15 +1,20 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { member } from '../test/renderWithStore'
-import { Opponents } from './Opponents'
+import { OpponentList } from './Opponents'
 
 const bars = (element: HTMLElement) =>
   [...element.querySelectorAll<HTMLElement>('[data-spectrum-bar]')].map((bar) => bar.style.height)
 
-describe('Opponents', () => {
-  it('lists each opponent with ten bars scaled to the board height', () => {
+describe('OpponentList', () => {
+  it('labels the list with its side of the board', () => {
+    render(<OpponentList side="right" opponents={[member('bob', 'Bob')]} roundRunning />)
+    expect(screen.getByRole('region', { name: 'Opponents, right' })).toBeInTheDocument()
+  })
+
+  it('shows each opponent with ten bars scaled to the board height', () => {
     const bob = member('bob', 'Bob', { spectrum: [0, 1, 2, 5, 10, 15, 20, 0, 0, 4] })
-    render(<Opponents opponents={[bob]} roundRunning />)
+    render(<OpponentList side="left" opponents={[bob]} roundRunning />)
     const spectrum = screen.getByRole('img', { name: /^Bob column heights/ })
     expect(bars(spectrum)).toEqual([
       '0%',
@@ -26,38 +31,58 @@ describe('Opponents', () => {
   })
 
   it('renders a zero spectrum as ten empty bars', () => {
-    render(<Opponents opponents={[member('bob', 'Bob')]} roundRunning />)
+    render(<OpponentList side="left" opponents={[member('bob', 'Bob')]} roundRunning />)
     expect(bars(screen.getByTestId('spectrum'))).toEqual(Array(10).fill('0%'))
   })
 
   it('keeps bars inside the box for out-of-range heights', () => {
     const odd = member('bob', 'Bob', { spectrum: [-3, 25, 0, 0, 0, 0, 0, 0, 0, 0] })
-    render(<Opponents opponents={[odd]} roundRunning />)
+    render(<OpponentList side="left" opponents={[odd]} roundRunning />)
     expect(bars(screen.getByTestId('spectrum')).slice(0, 2)).toEqual(['0%', '100%'])
   })
 
-  it('marks the host, and eliminated players only while the round runs', () => {
+  it('tags the host, and eliminated players only while the round runs', () => {
     const opponents = [
       member('bob', 'Bob', { host: true }),
       member('carol', 'Carol', { active: false }),
     ]
-    const { rerender } = render(<Opponents opponents={opponents} roundRunning />)
-    const list = screen.getByRole('list')
-    expect(within(list).getByText('Bob (host)')).toBeInTheDocument()
-    expect(within(list).getByText('Carol (out)')).toBeInTheDocument()
+    const { rerender } = render(<OpponentList side="left" opponents={opponents} roundRunning />)
+    const [bob, carol] = screen.getAllByTestId('opponent')
+    expect(bob).toHaveTextContent('BobHost')
+    expect(carol).toHaveTextContent('CarolOut')
+    expect(carol).toHaveClass('opacity-50')
 
-    rerender(<Opponents opponents={opponents} roundRunning={false} />)
-    expect(screen.getByText('Carol')).toBeInTheDocument()
+    rerender(<OpponentList side="left" opponents={opponents} roundRunning={false} />)
+    expect(screen.getAllByTestId('opponent')[1]).toHaveTextContent(/^Carol$/)
+    expect(screen.getAllByTestId('opponent')[1]).not.toHaveClass('opacity-50')
   })
 
-  it('says solo when there are no opponents', () => {
-    render(<Opponents opponents={[]} roundRunning />)
-    expect(screen.getByText('Playing solo')).toBeInTheDocument()
-    expect(screen.queryByTestId('spectrum')).toBeNull()
+  it('shows no avatar, and the full name on hover when it is cut short', () => {
+    const name = 'Carol_with_a_very_long_name_indeed'
+    render(<OpponentList side="left" opponents={[member('carol', name)]} roundRunning />)
+    const card = screen.getByTestId('opponent')
+    expect(within(card).getByText(name)).toHaveAttribute('title', name)
+    expect(within(card).getByText(name)).toHaveClass('truncate')
+    expect(card.querySelectorAll('.rounded-full')).toHaveLength(1)
+  })
+
+  it('puts each opponent in its own frame', () => {
+    render(
+      <OpponentList
+        side="left"
+        opponents={[member('bob', 'Bob'), member('carol', 'Carol')]}
+        roundRunning
+      />,
+    )
+    for (const card of screen.getAllByTestId('opponent')) {
+      expect(within(card).getAllByTestId('cyber-frame')).toHaveLength(1)
+    }
   })
 
   it('uses no table, canvas or svg', () => {
-    const { container } = render(<Opponents opponents={[member('bob', 'Bob')]} roundRunning />)
+    const { container } = render(
+      <OpponentList side="left" opponents={[member('bob', 'Bob')]} roundRunning />,
+    )
     expect(container.querySelector('table, canvas, svg')).toBeNull()
   })
 })

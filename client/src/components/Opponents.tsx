@@ -1,25 +1,21 @@
 import { BOARD_HEIGHT } from '../engine/constants'
 import type { SessionPlayer } from '../store/session'
+import { CyberFrame } from './CyberFrame'
+import type { OpponentSide } from './opponentSides'
 
-type OpponentsProps = {
+type OpponentListProps = {
+  readonly side: OpponentSide
   readonly opponents: readonly SessionPlayer[]
+  readonly roundRunning: boolean
+}
+
+type OpponentCardProps = {
+  readonly player: SessionPlayer
   readonly roundRunning: boolean
 }
 
 type SpectrumProps = {
   readonly player: SessionPlayer
-}
-
-function Avatar() {
-  return (
-    <span
-      aria-hidden="true"
-      className="relative flex h-10 w-10 shrink-0 items-end justify-center overflow-hidden rounded-full bg-neutral-800 ring-1 ring-neutral-700"
-    >
-      <span className="absolute top-2 h-3.5 w-3.5 rounded-full bg-neutral-400" />
-      <span className="h-3.5 w-6 rounded-t-full bg-neutral-400" />
-    </span>
-  )
 }
 
 // Ten column heights as bars, tallest at BOARD_HEIGHT. The session already turns a null spectrum into zeros.
@@ -29,7 +25,7 @@ function Spectrum({ player }: SpectrumProps) {
       data-testid="spectrum"
       role="img"
       aria-label={`${player.playerName} column heights: ${player.spectrum.join(', ')}`}
-      className="flex h-16 w-full items-end gap-0.5 rounded-lg border border-neutral-800 bg-black/50 px-3 pt-3 pb-2"
+      className="flex h-14 w-full items-end gap-0.5 rounded-md border border-neutral-800 bg-black/50 px-2 pt-2 pb-1"
     >
       {player.spectrum.map((height, column) => (
         <div
@@ -45,39 +41,44 @@ function Spectrum({ player }: SpectrumProps) {
   )
 }
 
-export function Opponents({ opponents, roundRunning }: OpponentsProps) {
+const TAG =
+  'shrink-0 rounded-xs border px-1 py-px font-sans text-[0.625rem] font-bold uppercase leading-none tracking-wide'
+
+function OpponentCard({ player, roundRunning }: OpponentCardProps) {
+  const out = roundRunning && !player.active
   return (
-    <section aria-label="Opponents" className="flex flex-col gap-3">
-      <h2 className="font-display text-lg font-semibold text-neutral-400">Opponents</h2>
-      {opponents.length === 0 ? (
-        <p className="font-sans text-sm text-neutral-400">Playing solo</p>
-      ) : (
-        <ul className="flex flex-col gap-4">
-          {opponents.map((player) => {
-            const out = roundRunning && !player.active
-            return (
-              <li
-                key={player.playerId}
-                className={`flex flex-col gap-3 ${out ? 'opacity-50' : ''}`}
-              >
-                <div className="flex items-center gap-3 border-b border-neutral-800 pb-3">
-                  <Avatar />
-                  <span className="min-w-0 flex-1 truncate font-sans text-base font-semibold text-neutral-100">
-                    {player.playerName}
-                    {player.host && ' (host)'}
-                    {out && ' (out)'}
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className={`h-2.5 w-2.5 shrink-0 self-end rounded-full ${out ? 'bg-neutral-500' : 'bg-green-500 shadow-[0_0_8px_#22c55e]'}`}
-                  />
-                </div>
-                <Spectrum player={player} />
-              </li>
-            )
-          })}
-        </ul>
-      )}
+    <li data-testid="opponent" className={out ? 'opacity-50' : ''}>
+      <CyberFrame size="small" innerClassName="flex flex-col gap-2.5 p-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${out ? 'bg-neutral-500' : 'bg-green-500 shadow-[0_0_6px_#22c55e]'}`}
+          />
+          <span
+            title={player.playerName}
+            className="min-w-0 flex-1 truncate font-sans text-sm font-semibold text-neutral-100"
+          >
+            {player.playerName}
+          </span>
+          {player.host && (
+            <span className={`${TAG} border-crt-accent/60 text-crt-accent`}>Host</span>
+          )}
+          {out && <span className={`${TAG} border-neutral-600 text-neutral-400`}>Out</span>}
+        </div>
+        <Spectrum player={player} />
+      </CyberFrame>
+    </li>
+  )
+}
+
+export function OpponentList({ side, opponents, roundRunning }: OpponentListProps) {
+  return (
+    <section aria-label={`Opponents, ${side}`}>
+      <ul className="flex flex-col gap-4">
+        {opponents.map((player) => (
+          <OpponentCard key={player.playerId} player={player} roundRunning={roundRunning} />
+        ))}
+      </ul>
     </section>
   )
 }

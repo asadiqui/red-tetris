@@ -141,13 +141,12 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
   return (
     <section className="flex w-full max-w-4xl flex-col items-center gap-8 py-6">
       <div aria-hidden="true" className="flex flex-col items-center gap-4">
-        <Logo size="hero" />
+        <Logo />
         <Wordmark />
       </div>
 
       <CyberFrame className="w-full" innerClassName="flex flex-col gap-6 p-6 sm:p-8">
         <h2 className="flex items-center gap-3 font-display text-3xl font-black uppercase italic tracking-wide text-neutral-100">
-          {/* <Logo size="header" /> */}
           Play
         </h2>
         <div
