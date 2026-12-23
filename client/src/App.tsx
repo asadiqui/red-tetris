@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
+import { useSelector } from 'react-redux'
 import { Route as RouterRoute, Routes, useParams } from 'react-router'
 import { AnimatedBackground } from './components/AnimatedBackground'
 import { GameHeader } from './components/GameHeader'
@@ -7,6 +8,7 @@ import { ROUTE_USAGE, validateRouteParams } from './routing/validateRoute'
 import { InvalidUrlScreen } from './screens/InvalidUrlScreen'
 import { LandingScreen } from './screens/LandingScreen'
 import { RoomScreen } from './screens/RoomScreen'
+import type { RootState } from './store/store'
 
 type AppProps = {
   readonly connectRoom: ConnectRoom
@@ -47,8 +49,13 @@ function RoomRoute({ connectRoom }: AppProps) {
 }
 
 function App({ connectRoom }: AppProps) {
+  const palette = useSelector((state: RootState) => state.settings.palette)
+
   return (
-    <main className="main-game isolate flex min-h-screen flex-col items-center">
+    <main
+      data-palette={palette}
+      className="main-game isolate flex min-h-screen flex-col items-center"
+    >
       <AnimatedBackground />
       <Routes>
         <RouterRoute

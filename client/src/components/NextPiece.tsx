@@ -36,7 +36,7 @@ export function NextPiece({ type }: NextPieceProps) {
                 data-cell={cell}
                 className={`flex aspect-square items-center justify-center text-[0.5rem] leading-none ${cell === 'empty' ? '' : CELL_STYLE[cell].className}`}
               >
-                {cell !== 'empty' && <span className="opacity-60">{CELL_STYLE[cell].glyph}</span>}
+                {cell !== 'empty' && <span className="cell-glyph">{CELL_STYLE[cell].glyph}</span>}
               </div>
             )
           })}

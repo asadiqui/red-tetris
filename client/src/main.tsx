@@ -6,9 +6,9 @@ import './index.css'
 import App from './App.tsx'
 import { openGameSocket } from './net/openSocket'
 import { createSocketRoom } from './net/socketRoom'
-import { makeStore } from './store/store'
+import { browserStorage, createPersistedStore } from './store/persistSettings'
 
-const store = makeStore()
+const store = createPersistedStore(browserStorage())
 const connectRoom = createSocketRoom(openGameSocket)
 
 createRoot(document.getElementById('root')!).render(

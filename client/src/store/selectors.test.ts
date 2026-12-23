@@ -8,6 +8,7 @@ import {
   type SessionPlayer,
   type SessionState,
 } from './session'
+import { initialSettingsState } from './settings'
 import {
   isRoundActive,
   selectIsHost,
@@ -23,6 +24,7 @@ import type { RootState } from './store'
 
 const root = (play: Partial<PlayState>): RootState => ({
   session: initialSessionState,
+  settings: initialSettingsState,
   play: { ...initialPlayState, ...play },
 })
 
@@ -67,6 +69,7 @@ const member = (playerId: string, host = false): SessionPlayer => ({
 
 const withSession = (session: Partial<SessionState>): RootState => ({
   session: { ...initialSessionState, ...session },
+  settings: initialSettingsState,
   play: initialPlayState,
 })
 
@@ -111,6 +114,7 @@ describe('selectNextPieceType', () => {
   it('is the first buffered piece', () => {
     const state: RootState = {
       session: initialSessionState,
+      settings: initialSettingsState,
       play: {
         ...initialPlayState,
         buffer: [
@@ -131,6 +135,7 @@ describe('score selectors', () => {
   const withPlayers = (players: SessionPlayer[], playerId: string | null = 'a'): RootState => ({
     session: { ...initialSessionState, playerId, players },
     play: initialPlayState,
+    settings: initialSettingsState,
   })
   const scored = (playerId: string, score: number): SessionPlayer => ({
     ...member(playerId),

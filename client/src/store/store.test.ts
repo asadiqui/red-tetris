@@ -13,6 +13,7 @@ import {
 } from './actions'
 import { initialPlayState } from './play'
 import { initialSessionState } from './session'
+import { initialSettingsState } from './settings'
 import { makeStore } from './store'
 
 const piece = (index: number, roundId: string): PieceDescriptor => ({
@@ -24,8 +25,12 @@ const piece = (index: number, roundId: string): PieceDescriptor => ({
 })
 
 describe('makeStore', () => {
-  it('starts with both slices in their initial state', () => {
-    expect(makeStore().getState()).toEqual({ session: initialSessionState, play: initialPlayState })
+  it('starts with every slice in its initial state', () => {
+    expect(makeStore().getState()).toEqual({
+      session: initialSessionState,
+      play: initialPlayState,
+      settings: initialSettingsState,
+    })
   })
 
   it('runs a solo round through the real store without middleware warnings', () => {

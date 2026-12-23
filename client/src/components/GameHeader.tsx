@@ -6,6 +6,7 @@ import { SMALL_HEADER_BUTTON } from '../theme/ui'
 import { CopyButton } from './CopyButton'
 import { HowToPlay } from './HowToPlay'
 import { LeaveButton } from './LeaveButton'
+import { SettingsPanel } from './SettingsPanel'
 
 type GameHeaderProps = {
   readonly room: string | null
@@ -64,10 +65,13 @@ export function GameHeader({ room }: GameHeaderProps) {
   const phase = useSelector((state: RootState) => state.session.phase)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const inRound = room !== null && phase === 'running'
 
+  // Both dialogs are hidden during a round, so game keys never land behind one.
   if (helpOpen && inRound) setHelpOpen(false)
+  if (settingsOpen && inRound) setSettingsOpen(false)
 
   return (
     <header className="relative z-50 w-full">
@@ -75,6 +79,16 @@ export function GameHeader({ room }: GameHeaderProps) {
         <h1 className="sr-only">Red Tetris</h1>
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
           {room !== null && <RoomStatus room={room} />}
+          {!inRound && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => setSettingsOpen(true)}
+              className={`${SMALL_HEADER_BUTTON} shrink-0`}
+            >
+              Settings
+            </button>
+          )}
           {!inRound && (
             <button
               type="button"
@@ -89,6 +103,7 @@ export function GameHeader({ room }: GameHeaderProps) {
         </div>
       </div>
       {helpOpen && <HowToPlay onClose={() => setHelpOpen(false)} />}
+      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
     </header>
   )
 }

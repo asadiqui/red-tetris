@@ -1,4 +1,5 @@
 import { createAction } from '@reduxjs/toolkit'
+import type { Palette } from './settings'
 import type {
   AckFailure,
   GameOverPayload,
@@ -45,3 +46,5 @@ export const ticked = createAction('play/ticked')
 export const hardDropped = createAction('play/hardDropped')
 export const penaltyReceived = createAction<PenaltyReceivedPayload>('play/penaltyReceived')
 export const spectrumPublished = createAction('play/spectrumPublished')
+
+export const paletteChosen = createAction<Palette>('settings/paletteChosen')

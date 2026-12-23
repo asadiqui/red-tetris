@@ -23,7 +23,7 @@ export function Board({ board }: BoardProps) {
               className={`flex aspect-square select-none items-center justify-center font-mono text-[0.55rem] leading-none ${CELL_STYLE[cell].className}`}
             >
               {CELL_STYLE[cell].glyph !== '' && (
-                <span className="opacity-60">{CELL_STYLE[cell].glyph}</span>
+                <span className="cell-glyph">{CELL_STYLE[cell].glyph}</span>
               )}
             </div>
           )),
