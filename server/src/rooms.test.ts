@@ -5,15 +5,16 @@ import { join as joinPath } from 'node:path'
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client'
 import type {
   Ack,
-  BonusScoreClientToServerEvents,
-  BonusScoreServerToClientEvents,
+  BonusClientToServerEvents,
+  BonusGameRoundData,
+  BonusRoomJoinData,
+  BonusServerToClientEvents,
+  BonusMode,
   GameOverPayload,
-  GameRoundData,
   LinesClearedData,
   PieceRequestData,
   PieceRequestPayload,
   PlayerEliminatedPayload,
-  RoomJoinData,
   RoomLeaveData,
   ScoreUpdatedPayload,
   Spectrum,
@@ -24,7 +25,7 @@ import { createGameServer } from './index.js'
 import { MAX_CACHED_COMMANDS_PER_SOCKET, MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND } from './rooms.js'
 import { JsonScoreStore, type ScoreStore } from './bonus/score-store.js'
 
-type TestClient = ClientSocket<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>
+type TestClient = ClientSocket<BonusServerToClientEvents, BonusClientToServerEvents>
 
 function listen<T>(socket: TestClient, event: string, timeout = 2_000): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -37,7 +38,7 @@ function listen<T>(socket: TestClient, event: string, timeout = 2_000): Promise<
 }
 
 function connect(url: string): Promise<TestClient> {
-  const socket = createClient<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>(url, { autoConnect: false, forceNew: true })
+  const socket = createClient<BonusServerToClientEvents, BonusClientToServerEvents>(url, { autoConnect: false, forceNew: true })
   return new Promise((resolve, reject) => {
     socket.once('connect', () => resolve(socket))
     socket.once('connect_error', reject)
@@ -46,7 +47,11 @@ function connect(url: string): Promise<TestClient> {
 }
 
 function join(socket: TestClient, requestId: string, room: string, playerName: string) {
-  return new Promise<Ack<RoomJoinData>>((resolve) => socket.emit('room:join', { requestId, room, playerName }, resolve))
+  return new Promise<Ack<BonusRoomJoinData>>((resolve) => socket.emit('room:join', { requestId, room, playerName }, resolve))
+}
+
+function setMode(socket: TestClient, requestId: string, mode: unknown) {
+  return new Promise<Ack<{ mode: BonusMode }>>((resolve) => socket.emit('room:setMode', { requestId, mode } as { requestId: string; mode: BonusMode }, resolve))
 }
 
 function leave(socket: TestClient, requestId: string) {
@@ -54,11 +59,11 @@ function leave(socket: TestClient, requestId: string) {
 }
 
 function start(socket: TestClient, requestId: string) {
-  return new Promise<Ack<GameRoundData>>((resolve) => socket.emit('game:start', { requestId }, resolve))
+  return new Promise<Ack<BonusGameRoundData>>((resolve) => socket.emit('game:start', { requestId }, resolve))
 }
 
 function restart(socket: TestClient, requestId: string) {
-  return new Promise<Ack<GameRoundData>>((resolve) => socket.emit('game:restart', { requestId }, resolve))
+  return new Promise<Ack<BonusGameRoundData>>((resolve) => socket.emit('game:restart', { requestId }, resolve))
 }
 
 function topOut(socket: TestClient, requestId: string, roundId: string, eventId: string) {
@@ -152,6 +157,89 @@ describe('Socket.IO room membership', () => {
     const retry = await join(alice, 'join-a', ' red ', 'Same')
     expect(retry).toEqual(first)
     expect(await leave(alice, 'join-a')).toMatchObject({ ok: false, error: { code: 'REQUEST_ID_REUSED' } })
+  })
+
+  it('configures a room mode, isolates broadcasts, and returns the mode to later joiners', async () => {
+    await setup()
+    const host = await client()
+    const guest = await client()
+    const otherRoomMember = await client()
+    await join(host, 'mode-host-join', 'mode-room', 'Host')
+    await join(guest, 'mode-guest-join', 'mode-room', 'Guest')
+    await join(otherRoomMember, 'mode-other-join', 'other-mode-room', 'Other')
+
+    const hostChange = listen<{ mode: BonusMode }>(host, 'room:modeChanged')
+    const guestChange = listen<{ mode: BonusMode }>(guest, 'room:modeChanged')
+    const otherRoomIsolated = expectNoEvent(otherRoomMember, 'room:modeChanged')
+    expect(await setMode(host, 'mode-set-gravity', 'increased_gravity')).toEqual({
+      ok: true,
+      data: { mode: 'increased_gravity' },
+    })
+    expect(await hostChange).toEqual({ mode: 'increased_gravity' })
+    expect(await guestChange).toEqual({ mode: 'increased_gravity' })
+    expect(await otherRoomIsolated).toBe(true)
+
+    const laterJoiner = await client()
+    expect(await join(laterJoiner, 'mode-late-join', 'mode-room', 'Later')).toMatchObject({
+      ok: true,
+      data: { mode: 'increased_gravity' },
+    })
+  })
+
+  it('rejects unauthorized, invalid, and running mode changes without a broadcast or state change', async () => {
+    await setup()
+    const host = await client()
+    const guest = await client()
+    await join(host, 'mode-guards-host-join', 'mode-guards', 'Host')
+    await join(guest, 'mode-guards-guest-join', 'mode-guards', 'Guest')
+
+    const noUnauthorizedBroadcast = expectNoEvent(host, 'room:modeChanged')
+    expect(await setMode(guest, 'mode-guest-denied', 'increased_gravity')).toMatchObject({
+      ok: false,
+      error: { code: 'HOST_ONLY' },
+    })
+    expect(await setMode(host, 'mode-invalid', 'invisible')).toMatchObject({
+      ok: false,
+      error: { code: 'BAD_REQUEST' },
+    })
+    expect(await noUnauthorizedBroadcast).toBe(true)
+
+    const startedNotice = listen<BonusGameRoundData>(guest, 'game:started')
+    const started = await start(host, 'mode-guards-start')
+    expect(started).toMatchObject({ ok: true, data: { mode: 'classic' } })
+    expect(await startedNotice).toMatchObject({ mode: 'classic' })
+    const noRunningBroadcast = expectNoEvent(host, 'room:modeChanged')
+    expect(await setMode(host, 'mode-running-denied', 'increased_gravity')).toMatchObject({
+      ok: false,
+      error: { code: 'GAME_ALREADY_RUNNING' },
+    })
+    expect(await noRunningBroadcast).toBe(true)
+  })
+
+  it('allows mode changes after a round and carries the selected mode through restart and score persistence', async () => {
+    await setup()
+    const host = await client()
+    await join(host, 'mode-over-host-join', 'mode-over', 'Host')
+    const started = await start(host, 'mode-over-start')
+    if (!started.ok) throw new Error('Expected round to start')
+    expect(await topOut(host, 'mode-over-topout', started.data.roundId, 'mode-over-out')).toEqual({ ok: true, data: {} })
+
+    const modeChanged = listen<{ mode: BonusMode }>(host, 'room:modeChanged')
+    expect(await setMode(host, 'mode-over-set', 'increased_gravity')).toEqual({
+      ok: true,
+      data: { mode: 'increased_gravity' },
+    })
+    expect(await modeChanged).toEqual({ mode: 'increased_gravity' })
+    const restartedNotice = listen<BonusGameRoundData>(host, 'game:restarted')
+    const restarted = await restart(host, 'mode-over-restart')
+    expect(restarted).toMatchObject({ ok: true, data: { mode: 'increased_gravity' } })
+    expect(await restartedNotice).toMatchObject({ mode: 'increased_gravity' })
+    expect(await topOut(host, 'mode-over-restarted-topout', restarted.data.roundId, 'mode-over-out-2')).toEqual({ ok: true, data: {} })
+    await activeScoreStore?.flush()
+    expect(await activeScoreStore?.readAll()).toMatchObject([
+      { playerName: 'Host', score: 0, mode: 'classic' },
+      { playerName: 'Host', score: 0, mode: 'increased_gravity' },
+    ])
   })
 
   it('isolates equal display names and host notifications across concurrent rooms', async () => {
@@ -258,13 +346,13 @@ describe('Socket.IO room membership', () => {
     expect(await start(guest, 'start-nonhost')).toMatchObject({ ok: false, error: { code: 'HOST_ONLY' } })
     expect(await restart(host, 'restart-waiting')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
 
-    const hostStarted = listen<GameRoundData>(host, 'game:started')
-    const guestStarted = listen<GameRoundData>(guest, 'game:started')
+    const hostStarted = listen<BonusGameRoundData>(host, 'game:started')
+    const guestStarted = listen<BonusGameRoundData>(guest, 'game:started')
     const started = await start(host, 'start-once')
     expect(started).toEqual({ ok: true, data: { roundId: 'round-3', players: [
       { playerId: 'server-player-1', playerName: 'Host' },
       { playerId: 'server-player-2', playerName: 'Guest' },
-    ] } })
+    ], mode: 'classic' } })
     expect(await hostStarted).toEqual(started.data)
     expect(await guestStarted).toEqual(started.data)
 
@@ -272,7 +360,7 @@ describe('Socket.IO room membership', () => {
     expect(await join(lateJoiner, 'start-late-join', 'lifecycle', 'Late'))
       .toMatchObject({ ok: false, error: { code: 'ROOM_LOCKED' } })
 
-    const repeatedNotification = listen<GameRoundData>(guest, 'game:started', 60).then(() => false).catch(() => true)
+    const repeatedNotification = listen<BonusGameRoundData>(guest, 'game:started', 60).then(() => false).catch(() => true)
     expect(await start(host, 'start-once')).toEqual(started)
     expect(await repeatedNotification).toBe(true)
     expect(await start(host, 'start-running')).toMatchObject({ ok: false, error: { code: 'GAME_ALREADY_RUNNING' } })
@@ -305,9 +393,9 @@ describe('Socket.IO room membership', () => {
     expect(await restart(guest, 'restart-nonhost-over')).toMatchObject({ ok: false, error: { code: 'HOST_ONLY' } })
     expect(await start(host, 'start-after-over')).toMatchObject({ ok: false, error: { code: 'GAME_ALREADY_RUNNING' } })
 
-    const restartedHost = listen<GameRoundData>(host, 'game:restarted')
-    const restartedGuest = listen<GameRoundData>(guest, 'game:restarted')
-    const restartedLate = listen<GameRoundData>(lateJoiner, 'game:restarted')
+    const restartedHost = listen<BonusGameRoundData>(host, 'game:restarted')
+    const restartedGuest = listen<BonusGameRoundData>(guest, 'game:restarted')
+    const restartedLate = listen<BonusGameRoundData>(lateJoiner, 'game:restarted')
     const nextRound = await restart(host, 'restart-host')
     expect(nextRound).toEqual({ ok: true, data: {
       roundId: 'round-5',
@@ -316,11 +404,12 @@ describe('Socket.IO room membership', () => {
         { playerId: 'server-player-2', playerName: 'Guest' },
         { playerId: 'server-player-3', playerName: 'Late' },
       ],
+      mode: 'classic',
     } })
     expect(await restartedHost).toEqual(nextRound.data)
     expect(await restartedGuest).toEqual(nextRound.data)
     expect(await restartedLate).toEqual(nextRound.data)
-    const repeatedRestart = listen<GameRoundData>(host, 'game:restarted', 60).then(() => false).catch(() => true)
+    const repeatedRestart = listen<BonusGameRoundData>(host, 'game:restarted', 60).then(() => false).catch(() => true)
     expect(await restart(host, 'restart-host')).toEqual(nextRound)
     expect(await repeatedRestart).toBe(true)
     expect(await restart(host, 'restart-running')).toMatchObject({ ok: false, error: { code: 'GAME_NOT_OVER' } })
@@ -738,7 +827,7 @@ describe('Socket.IO room membership', () => {
     const other = await client()
     await join(solo, 'isolated-solo-join', 'solo', 'Solo')
     await join(other, 'isolated-other-join', 'other', 'Other')
-    const otherStarted = listen<GameRoundData>(other, 'game:started', 60).then(() => false).catch(() => true)
+    const otherStarted = listen<BonusGameRoundData>(other, 'game:started', 60).then(() => false).catch(() => true)
     const started = await start(solo, 'isolated-start')
     if (!started.ok) throw new Error('Expected round to start')
     expect(await otherStarted).toBe(true)

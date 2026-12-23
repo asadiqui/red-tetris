@@ -1,4 +1,4 @@
-import { MAX_PLAYERS_PER_ROOM, type GameOverReason, type PieceDescriptor, type PlayerSummary, type RoomPhase } from '@red-tetris/shared'
+import { MAX_PLAYERS_PER_ROOM, type BonusMode, type GameOverReason, type PieceDescriptor, type PlayerSummary, type RoomPhase } from '@red-tetris/shared'
 import { DomainError } from './domain-error.js'
 import { Piece } from './piece.js'
 import { Player } from './player.js'
@@ -16,6 +16,7 @@ export class Game {
   #players = new Map<string, Player>()
   #host: Player | null = null
   #phase: RoomPhase = 'waiting'
+  #mode: BonusMode = 'classic'
   #roundId: string | null = null
   #roundPlayerCount = 0
   #winner: PlayerSummary | null = null
@@ -37,6 +38,10 @@ export class Game {
     return this.#phase
   }
 
+  get mode(): BonusMode {
+    return this.#mode
+  }
+
   get roundId(): string | null {
     return this.#roundId
   }
@@ -56,6 +61,19 @@ export class Game {
   /** Number of cached pieces without copying the sequence. */
   get pieceCount(): number {
     return this.#pieces.length
+  }
+
+  /** Change room mode as an authorized host while no round is running. */
+  setMode(actorPlayerId: string, mode: unknown): BonusMode {
+    this.#assertHost(actorPlayerId)
+    if (mode !== 'classic' && mode !== 'increased_gravity') {
+      throw new DomainError('BAD_REQUEST', 'Unsupported room mode')
+    }
+    if (this.#phase === 'running') {
+      throw new DomainError('GAME_ALREADY_RUNNING', 'Room mode cannot change during a running round')
+    }
+    this.#mode = mode
+    return this.#mode
   }
 
   addPlayer(player: Player): void {

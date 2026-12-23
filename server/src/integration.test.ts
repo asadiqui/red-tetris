@@ -8,13 +8,13 @@ import {
 } from "socket.io-client";
 import type {
   Ack,
-  BonusScoreClientToServerEvents,
-  BonusScoreServerToClientEvents,
-  GameRoundData,
+  BonusClientToServerEvents,
+  BonusGameRoundData,
+  BonusRoomJoinData,
+  BonusServerToClientEvents,
   LinesClearedData,
   PieceRequestData,
   PlayerEliminatedPayload,
-  RoomJoinData,
   Spectrum,
   SpectrumUpdateData,
   TopOutData,
@@ -22,19 +22,19 @@ import type {
 import { createGameServer } from "./index.js";
 import { JsonScoreStore } from "./bonus/score-store.js";
 
-type TestClient = ClientSocket<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>;
+type TestClient = ClientSocket<BonusServerToClientEvents, BonusClientToServerEvents>;
 
-function listen<K extends keyof BonusScoreServerToClientEvents>(
+function listen<K extends keyof BonusServerToClientEvents>(
   socket: TestClient,
   event: K,
 ) {
-  return new Promise<Parameters<BonusScoreServerToClientEvents[K]>[0]>(
+  return new Promise<Parameters<BonusServerToClientEvents[K]>[0]>(
     (resolve, reject) => {
       const timer = setTimeout(
         () => reject(new Error(`Timed out waiting for ${String(event)}`)),
         2_000,
       );
-      const listener = (payload: Parameters<BonusScoreServerToClientEvents[K]>[0]) => {
+      const listener = (payload: Parameters<BonusServerToClientEvents[K]>[0]) => {
         clearTimeout(timer);
         resolve(payload);
       };
@@ -43,7 +43,7 @@ function listen<K extends keyof BonusScoreServerToClientEvents>(
   );
 }
 
-function watchEvent<K extends keyof BonusScoreServerToClientEvents>(
+function watchEvent<K extends keyof BonusServerToClientEvents>(
   socket: TestClient,
   event: K,
 ) {
@@ -93,12 +93,12 @@ const join = (
   room: string,
   playerName: string,
 ) =>
-  acknowledge<RoomJoinData>((complete) =>
+  acknowledge<BonusRoomJoinData>((complete) =>
     socket.emit("room:join", { requestId, room, playerName }, complete),
   );
 
 const start = (socket: TestClient, requestId: string) =>
-  acknowledge<GameRoundData>((complete) =>
+  acknowledge<BonusGameRoundData>((complete) =>
     socket.emit("game:start", { requestId }, complete),
   );
 
@@ -241,14 +241,16 @@ describe("frozen protocol integration fixtures", () => {
       ok: true,
       data: { roundId: "fixture-round-1" },
     });
-    const redRound: GameRoundData = dataOf(redStart);
+    const redRound: BonusGameRoundData = dataOf(redStart);
     expect(await redStartedForBob).toEqual({
       roundId: redRound.roundId,
       players: redRound.players,
+      mode: 'classic',
     });
     expect(await redStartedForCharlie).toEqual({
       roundId: redRound.roundId,
       players: redRound.players,
+      mode: 'classic',
     });
     expect(await blueReceivedRedJoin.wait()).toBe(false);
 
@@ -402,7 +404,7 @@ describe("frozen protocol integration fixtures", () => {
     });
 
     const restartedNotification = listen(solo, "game:restarted");
-    const restarted = await acknowledge<GameRoundData>((complete) =>
+    const restarted = await acknowledge<BonusGameRoundData>((complete) =>
       solo.emit("game:restart", { requestId: "solo-restart" }, complete),
     );
     expect(restarted).toMatchObject({
