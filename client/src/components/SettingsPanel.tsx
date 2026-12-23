@@ -1,4 +1,3 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { PIECE_TYPES } from '../engine/types'
 import { paletteChosen } from '../store/actions'
@@ -6,6 +5,7 @@ import { PALETTES, type Palette } from '../store/settings'
 import type { RootState } from '../store/store'
 import { CELL_STYLE } from '../theme/pieceStyle'
 import { PANEL, PANEL_TITLE, PRIMARY_BUTTON } from '../theme/ui'
+import { useModalKeys } from './useModalKeys'
 
 type SettingsPanelProps = {
   readonly onClose: () => void
@@ -39,28 +39,7 @@ function PalettePreview({ palette }: { readonly palette: Palette }) {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const dispatch = useDispatch()
   const current = useSelector((state: RootState) => state.settings.palette)
-  const firstFocus = useRef<HTMLInputElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
-  const dialog = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    firstFocus.current?.focus()
-    return () => opener?.focus()
-  }, [])
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      onClose()
-      return
-    }
-    if (event.key !== 'Tab') return
-    const onCloseButton = document.activeElement === closeButton.current
-    if (onCloseButton === event.shiftKey) return
-    event.preventDefault()
-    if (onCloseButton) dialog.current?.querySelector<HTMLInputElement>('input:checked')?.focus()
-    else closeButton.current?.focus()
-  }
+  const { dialog, onKeyDown } = useModalKeys(onClose)
 
   return (
     <div
@@ -73,7 +52,8 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
-        className={`${PANEL} flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto p-6`}
+        tabIndex={-1}
+        className={`${PANEL} outline-none flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto p-6`}
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="settings-title" className={PANEL_TITLE}>
@@ -92,7 +72,6 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
                 className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 font-sans transition-colors has-focus-visible:ring-2 has-focus-visible:ring-crt-accent ${checked ? 'border-crt-accent bg-crt-accent/10' : 'border-neutral-800 bg-black/40 hover:border-neutral-600'}`}
               >
                 <input
-                  ref={checked ? firstFocus : undefined}
                   type="radio"
                   name="palette"
                   value={palette}
@@ -116,12 +95,7 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           })}
         </fieldset>
 
-        <button
-          ref={closeButton}
-          type="button"
-          onClick={onClose}
-          className={`${PRIMARY_BUTTON} self-end`}
-        >
+        <button type="button" onClick={onClose} className={`${PRIMARY_BUTTON} self-end`}>
           Close
         </button>
       </div>

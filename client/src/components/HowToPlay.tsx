@@ -1,6 +1,7 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { PANEL, PANEL_TITLE, PRIMARY_BUTTON } from '../theme/ui'
 import { CONTROLS } from './controls'
+import { useModalKeys } from './useModalKeys'
 
 type HowToPlayProps = {
   readonly onClose: () => void
@@ -48,18 +49,7 @@ const RULES: readonly { readonly id: string; readonly text: ReactNode }[] = [
 ]
 
 export function HowToPlay({ onClose }: HowToPlayProps) {
-  const closeButton = useRef<HTMLButtonElement>(null)
-
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    closeButton.current?.focus()
-    return () => opener?.focus()
-  }, [])
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') onClose()
-    if (event.key === 'Tab') event.preventDefault()
-  }
+  const { dialog, onKeyDown } = useModalKeys(onClose)
 
   return (
     <div
@@ -68,10 +58,12 @@ export function HowToPlay({ onClose }: HowToPlayProps) {
       onKeyDown={onKeyDown}
     >
       <div
+        ref={dialog}
         role="dialog"
         aria-modal="true"
         aria-labelledby="how-to-play-title"
-        className={`${PANEL} flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto p-6`}
+        tabIndex={-1}
+        className={`${PANEL} outline-none flex max-h-full w-full max-w-lg flex-col gap-4 overflow-y-auto p-6`}
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="how-to-play-title" className={PANEL_TITLE}>
@@ -116,12 +108,7 @@ export function HowToPlay({ onClose }: HowToPlayProps) {
           </p>
         </section>
 
-        <button
-          ref={closeButton}
-          type="button"
-          onClick={onClose}
-          className={`${PRIMARY_BUTTON} self-end`}
-        >
+        <button type="button" onClick={onClose} className={`${PRIMARY_BUTTON} self-end`}>
           Close
         </button>
       </div>

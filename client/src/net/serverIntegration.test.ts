@@ -19,6 +19,7 @@ import { selectIsHost } from '../store/selectors'
 import { ZERO_SPECTRUM } from '../store/session'
 import { makeStore, type AppStore } from '../store/store'
 import type { RoomSocket } from './commands'
+import { fetchLeaderboard, LEADERBOARD_URL } from './leaderboard'
 import { createSocketRoom } from './socketRoom'
 
 const WAIT = { timeout: 3_000, interval: 10 }
@@ -523,5 +524,26 @@ describe('the files index.html links to, served by the real server', () => {
     expect(manifest.name).toBe('Red Tetris')
     expect(manifest.icons.length).toBeGreaterThan(0)
     for (const icon of manifest.icons) await expectServedAs(url, icon.src)
+  })
+})
+
+describe('leaderboard from the real server (bonus A3)', () => {
+  const leaderboardAt = (url: string) =>
+    fetchLeaderboard(new AbortController().signal, `${url}${LEADERBOARD_URL}`)
+
+  it('is empty before any round, then lists a round as soon as it ends', async () => {
+    const url = await startServer(['O'])
+    await expect(leaderboardAt(url)).resolves.toEqual([])
+
+    const alice = await joined(joinRoom(url, 'solo', 'Alice'))
+    alice.connection.commands.start()
+    await startPlaying(alice)
+    await clearTwoLines(alice)
+    await dropUntilToppedOut(alice)
+    await vi.waitFor(() => expect(session(alice).phase).toBe('over'), WAIT)
+
+    await expect(leaderboardAt(url)).resolves.toEqual([
+      { playerName: 'Alice', score: 300, completedAt: expect.any(String), mode: 'classic' },
+    ])
   })
 })
