@@ -18,7 +18,7 @@ export function createGameServer(
   clientBuildDirectory = DEFAULT_CLIENT_BUILD_DIRECTORY,
   scoreStore: ScoreStore = new InMemoryScoreStore(),
 ) {
-  const httpServer = createServer(createHttpHandler(clientBuildDirectory))
+  const httpServer = createServer(createHttpHandler(clientBuildDirectory, scoreStore))
   const io = new Server<RuntimeClientEvents, RuntimeServerEvents>(httpServer, { serveClient: false })
   registerRoomHandlers(io, scoreStore, createPlayerId, createRoundId, pickPieceType)
   return { httpServer, io }
