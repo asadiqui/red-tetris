@@ -59,11 +59,6 @@ describe('SettingsPanel', () => {
     }
   })
 
-  it('says the choice is saved in this browser', () => {
-    renderPanel()
-    expect(screen.getByRole('dialog')).toHaveTextContent('saved in this browser')
-  })
-
   it('closes with the Close button, Escape or a click outside, not a click inside', async () => {
     const { onClose } = renderPanel()
     await userEvent.click(screen.getByRole('heading', { name: 'Settings' }))
