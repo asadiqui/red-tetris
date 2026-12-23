@@ -1,6 +1,6 @@
 # Red Tetris Client/Server Protocol
 
-**Status: frozen. Reviewed and agreed by both teammates on 2026-12-08; amended with the five-member room-capacity rule on 2026-12-21.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
+**Status: frozen. Mandatory contract reviewed and agreed on 2026-12-08; amended with the five-member room-capacity rule on 2026-12-21; bonus contract jointly accepted on 2026-12-22.** This document chooses concrete event names and payloads to let both sides implement compatible stubs. Those choices fill gaps left open by the official specification; they are not additional requirements from the PDF. If a decision changes, update this document and both implementations together.
 
 ## 1. Source requirements and scope
 
@@ -238,3 +238,59 @@ These examples are normative for the proposed contract and should be implemented
 The PDF and work split do not determine the following details. Both teammates reviewed and agreed them: `room:join` path validation limit and case behavior; first-joined host migration policy; `waiting`/`running`/`over` transitions and join window after game over; disconnect-as-elimination and solo-top-out behavior; 4×4 canonical frame and `(3,0)` spawn; batched index-based piece requests (no per-player cursor, no `requestId`, count of 1–16); spectrum sequence/value validation and publish timing; the 1–4 line-clear limit; no reconnect (a refresh during a running round eliminates the player); clients stopping on `game:over`; penalty handling after elimination; penalty rows applied at the next spawn; and client-reported line-clear/top-out authority. Both teammates also agreed on 2026-12-21 to cap a room at five connected players while joinable (`waiting`/`over`) and return `ROOM_FULL` for a sixth join. `ROOM_LOCKED` takes precedence during a running round.
 
 No application handlers are implemented by this document. Step 2 onward can implement against this contract. Any later change needs both teammates' agreement and an update to this document and both implementations.
+
+## 9. Agreed bonus contract
+
+Both teammates accepted these bonus-only decisions on 2026-12-22 after review of PR #33. They do not change mandatory gameplay when bonus behavior is unused. The detailed rationale and examples remain in [`docs/bonus-contract-proposal.md`](bonus-contract-proposal.md). Shared TypeScript definitions and positive/negative compile-time fixtures are in `shared/`.
+
+### 9.1 Scoring and score notifications
+
+The server awards points for each accepted `game:linesCleared` command using the validated clear count: 1 line = 100 points, 2 = 300, 3 = 500, and 4 = 800. Do not add level, combo, survival-time, or mode multipliers. The client sends no score total. `penaltyCount` remains `max(0, count - 1)` and is returned alongside the new score fields.
+
+An accepted event is identified by the sending player and `eventId` within its round. Repeating an accepted event ID replays its original acknowledgement, including `penaltyCount`, `scoreAwarded`, and `totalScore`, and emits no additional penalty or score notification. A new event ID represents a new clear. Invalid counts, stale rounds, ended rounds, inactive players, or malformed payloads do not change the score.
+
+The acknowledgement for an accepted clear is:
+
+```json
+{ "ok": true, "data": { "penaltyCount": 1, "scoreAwarded": 300, "totalScore": 400 } }
+```
+
+After each accepted clear, the server emits `score:updated` to every member of that room, including the sender:
+
+```json
+{
+  "roundId": "round-opaque-id",
+  "playerId": "server-id-1",
+  "playerName": "Alice",
+  "scoreAwarded": 300,
+  "totalScore": 400
+}
+```
+
+Each round starts with zero scores, including a restart. These values describe the current in-memory round score; the acknowledgement does not claim that the completed result has been persisted.
+
+### 9.2 Completed-round persistence
+
+Persist one result per player per completed round, keyed by `(roundId, playerId)`. Record zero-score results too. To bound memory and file growth, retain the 50 highest individual results by the leaderboard order in section 9.3: score descending, then `completedAt`, `roundId`, and `playerId` ascending. When full, a lower-ranked result may be dropped; a new result displaces an existing one only when it ranks higher. The cap matches the leaderboard's maximum `limit` of 50.
+
+Both teammates agreed during PR #41 review to retain the top 50 results using the leaderboard order.
+
+Keep the player-entered `playerName` as a display label; duplicate names are distinct players. The URL name and in-memory player ID are not authenticated identities. The leaderboard is a casual, unverified high-score board under the existing client-report trust model.
+
+Use one local JSON file, configured by `RED_TETRIS_SCORE_FILE` and defaulting to `server/data/scores.json`. Serialize writes in the single server process and replace the file atomically. No database, account system, or multi-process guarantee is part of this contract. Persistence survives a process restart only if the configured path remains on the same durable filesystem; replacing an ephemeral container requires a mounted persistent volume, which this project does not assume.
+
+When a round ends, enqueue a record for every player who was in it, including players who scored zero or were removed after top-out/disconnect. Recording is idempotent. Do not wait for persistence before emitting mandatory `game:over`. If storage fails, retain the result in process memory and log the failure; do not claim that the result was persisted. A failed or stalled write must not alter the winner, delay acknowledgements, or suppress lifecycle notifications.
+
+### 9.3 Leaderboard HTTP contract
+
+`GET /leaderboard.json?limit=10` returns `{ "entries": [...] }` with HTTP 200. The default limit is 10; accept integer values 1 through 50. Reject malformed, empty, out-of-range, fractional, or repeated `limit` values with HTTP 400 and `{ "error": { "code": "BAD_REQUEST", "message": "..." } }`. An empty store returns `{ "entries": [] }`.
+
+Each entry is `{ "playerName", "score", "completedAt", "mode" }`. Sort by score descending, then `completedAt` ascending, then `roundId` ascending, then `playerId` ascending for stable ties. Return at most the requested number of entries. A storage read or parse failure returns HTTP 500 with `{ "error": { "code": "INTERNAL_ERROR", "message": "Unable to read the leaderboard." } }`; do not expose paths or exception text. The route has one path segment and does not consume a valid two-segment game URL.
+
+### 9.4 Room modes
+
+The supported modes are `classic` and `increased_gravity`; new rooms default to `classic`, which preserves mandatory gameplay. The host can send `room:setMode` with `{ "requestId", "mode" }` in `waiting` or `over`. Success acknowledges `{ "mode" }` and emits `room:modeChanged` with the same data to all room members. A non-host receives `HOST_ONLY`; a request during `running` receives `GAME_ALREADY_RUNNING`; an unknown mode receives `BAD_REQUEST`. Rejections do not change the mode or broadcast.
+
+The current mode is included in bonus `room:join` acknowledgement data, and in `game:start`/`game:restart` acknowledgement data and `game:started`/`game:restarted` notifications. A new room is `classic`; its selection remains while the room exists and is removed with the room. `increased_gravity` means a 250 ms drop interval instead of the mandatory 500 ms. Board rules, score awards, penalty timing, and win conditions do not change. The client owns the selection UI and applies the interval; the server validates, stores, and relays the selected mode.
+
+The bonus `GAME_ALREADY_RUNNING` use is specifically a `room:setMode` attempt during `running`; section 6's mandatory start/restart meanings remain unchanged. All bonus commands use the existing acknowledgement envelope and must preserve room isolation.

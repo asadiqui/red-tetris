@@ -1,8 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join as joinPath } from 'node:path'
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client'
 import type {
   Ack,
-  ClientToServerEvents,
+  BonusScoreClientToServerEvents,
+  BonusScoreServerToClientEvents,
   GameOverPayload,
   GameRoundData,
   LinesClearedData,
@@ -11,15 +15,16 @@ import type {
   PlayerEliminatedPayload,
   RoomJoinData,
   RoomLeaveData,
+  ScoreUpdatedPayload,
   Spectrum,
   SpectrumUpdateData,
-  ServerToClientEvents,
   TopOutData,
 } from '@red-tetris/shared'
 import { createGameServer } from './index.js'
 import { MAX_CACHED_COMMANDS_PER_SOCKET, MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND } from './rooms.js'
+import { JsonScoreStore, type ScoreStore } from './bonus/score-store.js'
 
-type TestClient = ClientSocket<ServerToClientEvents, ClientToServerEvents>
+type TestClient = ClientSocket<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>
 
 function listen<T>(socket: TestClient, event: string, timeout = 2_000): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -32,7 +37,7 @@ function listen<T>(socket: TestClient, event: string, timeout = 2_000): Promise<
 }
 
 function connect(url: string): Promise<TestClient> {
-  const socket = createClient<ServerToClientEvents, ClientToServerEvents>(url, { autoConnect: false, forceNew: true })
+  const socket = createClient<BonusScoreServerToClientEvents, BonusScoreClientToServerEvents>(url, { autoConnect: false, forceNew: true })
   return new Promise((resolve, reject) => {
     socket.once('connect', () => resolve(socket))
     socket.once('connect_error', reject)
@@ -84,6 +89,8 @@ describe('Socket.IO room membership', () => {
   let clients: TestClient[] = []
   let currentServer: ReturnType<typeof createGameServer> | undefined
   let baseUrl: string
+  let scoreDirectory: string | undefined
+  let activeScoreStore: ScoreStore | undefined
 
   afterEach(async () => {
     clients.splice(0).forEach((client) => client.disconnect())
@@ -92,17 +99,27 @@ describe('Socket.IO room membership', () => {
       currentServer = undefined
       await new Promise<void>((resolve) => server.io.close(() => resolve()))
     }
+    await activeScoreStore?.flush()
+    if (scoreDirectory) {
+      const directory = scoreDirectory
+      scoreDirectory = undefined
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 
-  async function setup() {
+  async function setup(scoreFileIsDirectory = false, providedScoreStore?: ScoreStore) {
+    scoreDirectory = await mkdtemp(joinPath(tmpdir(), 'red-tetris-room-scores-'))
     let id = 0
     let round = 0
     const pieceTypes = ['O', 'I', 'J', 'L', 'S', 'T', 'Z'] as const
     let piece = 0
+    activeScoreStore = providedScoreStore ?? new JsonScoreStore(scoreFileIsDirectory ? scoreDirectory : joinPath(scoreDirectory, 'scores.json'))
     currentServer = createGameServer(
       () => `server-player-${++id}`,
       () => `round-${++round}`,
       () => pieceTypes[piece++ % pieceTypes.length],
+      undefined,
+      activeScoreStore,
     )
     await new Promise<void>((resolve) => currentServer!.httpServer.listen(0, '127.0.0.1', resolve))
     const address = currentServer.httpServer.address()
@@ -514,7 +531,7 @@ describe('Socket.IO room membership', () => {
 
     const noOneLinePenalty = expectNoEvent(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-count-1', redRound.roundId, 'clear-one', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
     expect(await noOneLinePenalty).toBe(true)
 
     const noSenderPenalty = expectNoEvent(alice, 'penalty:received')
@@ -522,9 +539,11 @@ describe('Socket.IO room membership', () => {
     const noCrossRoomPenalty = expectNoEvent(zoe, 'penalty:received')
     for (const count of [2, 3, 4]) {
       const expectedCount = count - 1
+      const expectedScore = { 2: 300, 3: 500, 4: 800 }[count]
+      const expectedTotal = { 2: 400, 3: 900, 4: 1700 }[count]
       const received = listen<{ roundId: string; fromPlayerId: string; count: number; indestructible: boolean }>(bob, 'penalty:received')
       expect(await reportLines(alice, `lines-count-${count}`, redRound.roundId, `clear-${count}`, count))
-        .toEqual({ ok: true, data: { penaltyCount: expectedCount } })
+        .toEqual({ ok: true, data: { penaltyCount: expectedCount, scoreAwarded: expectedScore, totalScore: expectedTotal } })
       expect(await received).toEqual({
         roundId: redRound.roundId,
         fromPlayerId: 'server-player-1',
@@ -542,14 +561,14 @@ describe('Socket.IO room membership', () => {
     expect(await gameOver).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
     const noDuplicatePenalty = expectNoEvent(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-duplicate-request', redRound.roundId, 'clear-2', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 1 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 } })
     expect(await noDuplicatePenalty).toBe(true)
 
     const nextRound = await restart(alice, 'lines-restart')
     if (!nextRound.ok) throw new Error('Expected a new round after game over')
     const newRoundPenalty = listen(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-new-round-event', nextRound.data.roundId, 'clear-2', 3))
-      .toEqual({ ok: true, data: { penaltyCount: 2 } })
+      .toEqual({ ok: true, data: { penaltyCount: 2, scoreAwarded: 500, totalScore: 500 } })
     expect(await newRoundPenalty).toMatchObject({ roundId: nextRound.data.roundId, count: 2 })
     expect(await reportLines(alice, 'lines-old-round-event', redRound.roundId, 'clear-new', 2))
       .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
@@ -760,14 +779,126 @@ describe('Socket.IO room membership', () => {
         return reportLines(host, `line-cache-r-${eventNumber}`, started.data.roundId, `line-cache-e-${eventNumber}`, 1)
       })
       const responses = await Promise.all(batch)
-      expect(responses.every((response) => response.ok && response.data.penaltyCount === 0)).toBe(true)
+    expect(responses.every((response) => response.ok && response.data.penaltyCount === 0 && response.data.scoreAwarded === 100)).toBe(true)
     }
 
     expect(await reportLines(host, 'line-cache-replay', started.data.roundId, 'line-cache-e-0', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 0 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
     expect(await reportLines(host, 'line-cache-overflow', started.data.roundId, 'line-cache-overflow-event', 1))
       .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
     expect(await reportLines(bob, 'line-cache-bob-first', started.data.roundId, 'line-cache-bob-event', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+  })
+
+  it('broadcasts accepted scores, replays duplicate clear results, persists the full round, and resets score on restart', async () => {
+    await setup()
+    const host = await client()
+    const guest = await client()
+    await join(host, 'score-host-join', 'scoring', 'Alice')
+    await join(guest, 'score-guest-join', 'scoring', 'Bob')
+    const started = await start(host, 'score-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    const scoreUpdate = listen<ScoreUpdatedPayload>(guest, 'score:updated')
+    const scoreUpdateForSender = listen<ScoreUpdatedPayload>(host, 'score:updated')
+    const otherRoom = await client()
+    await join(otherRoom, 'other-room-join', 'unrelated-room', 'Carol')
+    const noCrossRoomScore = expectNoEvent(otherRoom, 'score:updated')
+    expect(await reportLines(host, 'score-clear-first', started.data.roundId, 'score-event-first', 2))
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    expect(await scoreUpdate).toEqual({
+      roundId: started.data.roundId,
+      playerId: 'server-player-1',
+      playerName: 'Alice',
+      scoreAwarded: 300,
+      totalScore: 300,
+    })
+    expect(await scoreUpdateForSender).toEqual({
+      roundId: started.data.roundId,
+      playerId: 'server-player-1',
+      playerName: 'Alice',
+      scoreAwarded: 300,
+      totalScore: 300,
+    })
+
+    const noDuplicateScore = expectNoEvent(guest, 'score:updated')
+    const noDuplicatePenalty = expectNoEvent(guest, 'penalty:received')
+    expect(await reportLines(host, 'score-clear-retry', started.data.roundId, 'score-event-first', 4))
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    expect(await noCrossRoomScore).toBe(true)
+    expect(await noDuplicateScore).toBe(true)
+    expect(await noDuplicatePenalty).toBe(true)
+    expect(await reportLines(host, 'score-invalid-count', started.data.roundId, 'score-event-invalid', 5))
+      .toMatchObject({ ok: false, error: { code: 'INVALID_LINE_COUNT' } })
+
+    const over = listen<GameOverPayload>(guest, 'game:over')
+    host.disconnect()
+    expect(await over).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
+    expect(await activeScoreStore!.readAll()).toEqual([
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 300, mode: 'classic' }),
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0, mode: 'classic' }),
+    ])
+
+    const restarted = await restart(guest, 'score-restart')
+    if (!restarted.ok) throw new Error('Expected a fresh round after game over')
+    expect(await reportLines(guest, 'score-clear-after-restart', restarted.data.roundId, 'score-event-after-restart', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+  })
+
+  it('still emits mandatory game-over when score persistence fails', async () => {
+    await setup(true)
+    const host = await client()
+    const guest = await client()
+    await join(host, 'score-failure-join', 'score-failure', 'Solo')
+    await join(guest, 'score-failure-guest', 'score-failure', 'Guest')
+    const started = await start(host, 'score-failure-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+    const over = listen<GameOverPayload>(guest, 'game:over')
+    host.disconnect()
+    expect(await over).toMatchObject({ roundId: started.data.roundId, reason: 'last_player', winner: { playerName: 'Guest' } })
+    await activeScoreStore!.flush()
+  })
+
+  it('emits mandatory game-over without waiting for a score store that never settles', async () => {
+    const neverSettlingStore: ScoreStore = {
+      recordCompletedRound: vi.fn(() => new Promise<void>(() => {})),
+      readAll: async () => [],
+      flush: async () => {},
+    }
+    await setup(false, neverSettlingStore)
+    const host = await client()
+    const guest = await client()
+    await join(host, 'hung-store-host-join', 'hung-store', 'Host')
+    await join(guest, 'hung-store-guest-join', 'hung-store', 'Guest')
+    const started = await start(host, 'hung-store-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+    const over = listen<GameOverPayload>(guest, 'game:over')
+
+    host.disconnect()
+
+    expect(await over).toMatchObject({ roundId: started.data.roundId, reason: 'last_player', winner: { playerName: 'Guest' } })
+    expect(neverSettlingStore.recordCompletedRound).toHaveBeenCalledOnce()
+  })
+
+  it('persists zero and scored results for players eliminated by top-out', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    await join(alice, 'topout-score-alice-join', 'topout-scores', 'Alice')
+    await join(bob, 'topout-score-bob-join', 'topout-scores', 'Bob')
+    const started = await start(alice, 'topout-score-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+    await reportLines(alice, 'topout-score-clear', started.data.roundId, 'topout-score-event', 1)
+    const over = listen<GameOverPayload>(bob, 'game:over')
+    await topOut(alice, 'topout-score-alice', started.data.roundId, 'topout-score-alice-event')
+    expect(await over).toEqual({
+      roundId: started.data.roundId,
+      reason: 'last_player',
+      winner: { playerId: 'server-player-2', playerName: 'Bob' },
+    })
+    expect(await activeScoreStore!.readAll()).toEqual([
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 100 }),
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0 }),
+    ])
   })
 })

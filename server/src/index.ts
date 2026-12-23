@@ -3,22 +3,24 @@ import { createServer } from 'node:http'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Server } from 'socket.io'
-import type { ClientToServerEvents, ServerToClientEvents } from '@red-tetris/shared'
 import { createHttpHandler } from './http.js'
-import { registerRoomHandlers, type PieceTypePicker } from './rooms.js'
+import { registerRoomHandlers, type PieceTypePicker, type RuntimeClientEvents, type RuntimeServerEvents } from './rooms.js'
+import { InMemoryScoreStore, JsonScoreStore, type ScoreStore } from './bonus/score-store.js'
 
 const serverDirectory = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_CLIENT_BUILD_DIRECTORY = resolve(serverDirectory, '../../client/dist')
+export const DEFAULT_SCORE_FILE_PATH = resolve(serverDirectory, '../data/scores.json')
 
 export function createGameServer(
   createPlayerId: () => string = randomUUID,
   createRoundId: () => string = randomUUID,
   pickPieceType?: PieceTypePicker,
   clientBuildDirectory = DEFAULT_CLIENT_BUILD_DIRECTORY,
+  scoreStore: ScoreStore = new InMemoryScoreStore(),
 ) {
   const httpServer = createServer(createHttpHandler(clientBuildDirectory))
-  const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, { serveClient: false })
-  registerRoomHandlers(io, createPlayerId, createRoundId, pickPieceType)
+  const io = new Server<RuntimeClientEvents, RuntimeServerEvents>(httpServer, { serveClient: false })
+  registerRoomHandlers(io, scoreStore, createPlayerId, createRoundId, pickPieceType)
   return { httpServer, io }
 }
 
@@ -40,7 +42,8 @@ export function startGameServer(
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('PORT must be an integer from 0 through 65535')
   }
-  const gameServer = createGameServer()
+  const scoreStore = new JsonScoreStore(process.env.RED_TETRIS_SCORE_FILE ?? DEFAULT_SCORE_FILE_PATH)
+  const gameServer = createGameServer(undefined, undefined, undefined, DEFAULT_CLIENT_BUILD_DIRECTORY, scoreStore)
   gameServer.httpServer.once('listening', onListening)
   gameServer.httpServer.once('error', onError)
   gameServer.httpServer.listen(port, '0.0.0.0')

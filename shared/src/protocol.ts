@@ -1,10 +1,10 @@
 /**
  * Compile-time shapes for the Red Tetris Socket.IO contract.
  *
- * Source of truth: docs/protocol.md (mandatory contract frozen 2026-12-08) and
- * docs/bonus-contract-proposal.md (Bonus A1 additions proposed for joint review).
- * Mandatory types mirror the frozen contract. Bonus types are kept in separate
- * bonus event maps and remain proposals until both teammates approve them.
+ * Source of truth: docs/protocol.md (mandatory contract frozen 2026-12-08 with
+ * jointly accepted bonus additions) and docs/bonus-contract-proposal.md for
+ * decision rationale. Mandatory types mirror sections 1–8. Bonus types remain
+ * in separate event maps so additions do not change mandatory behavior.
  * Do not add an event or field without documenting its contract first.
  * Error codes are the exception: section 6 permits implementation-specific codes,
  * so a selected code may be added to `ErrorCode` and the fixtures once adopted,
@@ -314,13 +314,13 @@ export type CommandName = keyof ClientToServerEvents
 export type NotificationName = keyof ServerToClientEvents
 
 // ---------------------------------------------------------------------------
-// Bonus A1 proposal: scoring, leaderboard, and lobby-visible room modes
+// Agreed bonus contract: scoring, leaderboard, and lobby-visible room modes
 //
-// These types are intentionally separate from the mandatory event maps above.
-// They become the shared bonus contract only after joint review.
+// These types remain separate from the mandatory event maps above so bonus
+// additions do not change the required default protocol.
 // ---------------------------------------------------------------------------
 
-/** Bonus A1: supported round modes. `classic` is the room default. */
+/** Agreed bonus contract: supported round modes. `classic` is the room default. */
 export type BonusMode = 'classic' | 'increased_gravity'
 
 /** Bonus A1: the host chooses the room mode before a round starts. */
@@ -384,7 +384,7 @@ export interface LeaderboardErrorResponse {
   }
 }
 
-/** Bonus A1: event map proposed for a client implementing the complete bonus contract. */
+/** Agreed bonus event map for a client implementing the complete bonus contract. */
 export interface BonusClientToServerEvents extends Omit<
   ClientToServerEvents,
   'room:join' | 'game:start' | 'game:restart' | 'game:linesCleared'
@@ -396,7 +396,7 @@ export interface BonusClientToServerEvents extends Omit<
   'game:linesCleared': Command<LinesClearedPayload, BonusLinesClearedData>
 }
 
-/** Bonus A1: notification map proposed for a server implementing the bonus contract (server → client). */
+/** Agreed bonus notification map for the server (server → client). */
 export interface BonusServerToClientEvents extends Omit<
   ServerToClientEvents,
   'game:started' | 'game:restarted'
@@ -404,6 +404,15 @@ export interface BonusServerToClientEvents extends Omit<
   'room:modeChanged': (payload: RoomModeData) => void
   'game:started': (payload: BonusGameRoundData) => void
   'game:restarted': (payload: BonusGameRoundData) => void
+  'score:updated': (payload: ScoreUpdatedPayload) => void
+}
+
+/** A2 server transport types: score ack and score notification without A4 mode handlers. */
+export interface BonusScoreClientToServerEvents extends Omit<ClientToServerEvents, 'game:linesCleared'> {
+  'game:linesCleared': Command<LinesClearedPayload, BonusLinesClearedData>
+}
+
+export interface BonusScoreServerToClientEvents extends ServerToClientEvents {
   'score:updated': (payload: ScoreUpdatedPayload) => void
 }
 
