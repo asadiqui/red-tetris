@@ -8,13 +8,13 @@
 
 ## Header
 
-`GameHeader` shows the logo on the left; its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
+`GameHeader` has no logo (the landing page shows the logo and wordmark); its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
 
-| Where                 | Logo         | How to play (?)              | Leave                                                                                          |
-| --------------------- | ------------ | ---------------------------- | ---------------------------------------------------------------------------------------------- |
-| Landing, invalid page | links to `/` | shown                        | not shown                                                                                      |
-| Room, outside a round | links to `/` | shown                        | one click                                                                                      |
-| Room, in a round      | not a link   | hidden; an open panel closes | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
+| Where                 | How to play (?)              | Leave                                                                                          |
+| --------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------- |
+| Landing, invalid page | shown                        | not shown                                                                                      |
+| Room, outside a round | shown                        | one click                                                                                      |
+| Room, in a round      | hidden; an open panel closes | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
 
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 
@@ -68,6 +68,7 @@ Start and Restart call the connection's `RoomCommands`, and `PlayingScreen` gets
 - `CopyButton`: copies text; says Copied or Copy failed (no clipboard API on plain http, or a refused write) for 1.5 s and announces it in a polite live region.
 - `HowToPlay`: modal with controls (`controls.ts`, each checked against `game/keys.ts`), rules and invites. Escape, the backdrop or Close closes it; focus returns to the opener.
 - `AnimatedBackground`: decorative CSS 3D scene; still when the player prefers reduced motion.
-- `Opponents`: every other member with a CSS avatar, a status dot (green while playing, grey when out) and ten Flexbox bars scaled to 20 rows, "(host)" and, during a round, "(out)". A `null` spectrum is already ten zeros in the store.
+- `Arena`: lays out the board, the next-piece panel and the opponents for `PlayingScreen` and `GameOverScreen`. From `md` the opponents flank the board, alternating in join order (1st left, 2nd right, ...), so the left side takes the odd one and the right side also holds the next piece. With the five-player cap a side holds at most two cards, so nothing overflows. From `sm` they sit in two columns under the board; below that everything stacks. `splitOpponents` (`components/opponentSides.ts`) does the split; a player who tops out stays on their side.
+- `OpponentList`: one side's compact cards, each in its own small frame and about 115 px tall: a status dot (green while playing, grey when out), the name (cut short with the full name on hover), a "Host" tag and, during a round, an "Out" tag, then ten Flexbox bars scaled to 20 rows. A `null` spectrum is already ten zeros in the store.
 
 No `<table>`, `<canvas>` or SVG; tests check each screen. Shared panel, button and input classes live in `src/theme/ui.ts`.

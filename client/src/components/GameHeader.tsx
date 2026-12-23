@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { useSelector } from 'react-redux'
-import { Link } from 'react-router'
 import type { ConnectionStatus } from '../store/actions'
 import type { RootState } from '../store/store'
 import { SMALL_HEADER_BUTTON } from '../theme/ui'
-import { Logo } from './Brand'
 import { CopyButton } from './CopyButton'
 import { HowToPlay } from './HowToPlay'
 import { LeaveButton } from './LeaveButton'
@@ -73,25 +71,8 @@ export function GameHeader({ room }: GameHeaderProps) {
 
   return (
     <header className="relative z-50 w-full">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-3 px-4 py-3">
         <h1 className="sr-only">Red Tetris</h1>
-        {inRound ? (
-          <span data-testid="header-logo" className="p-1.5">
-            <Logo size="header" />
-          </span>
-        ) : (
-          <Link
-            to="/"
-            aria-label="Red Tetris home"
-            title="Home"
-            data-testid="header-logo"
-            className="logo-link rounded-md p-1.5 transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-crt-accent"
-          >
-            <span data-testid="logo-shine" className="logo-shine">
-              <Logo size="header" />
-            </span>
-          </Link>
-        )}
         <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
           {room !== null && <RoomStatus room={room} />}
           {!inRound && (
