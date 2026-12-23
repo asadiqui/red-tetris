@@ -385,6 +385,10 @@ Verified on Node.js `v26.14.0` and npm `11.21.3`: `npm ci` passed (283 packages,
 
 **Documentation:** Document modes, defaults, validation, selection timing, and shared payload. Client effects belong in B's plan/docs.
 
+**Execution record (branch `server/bonus-a4-room-modes`):** Implemented server-side `Game.mode`, defaulting each room to `classic`, and host-only mode selection in `waiting` or `over`. Runtime mode payloads are checked against the frozen `classic`/`increased_gravity` union; rejected requests preserve room state and emit no broadcast. Room join acknowledgements, mode-change broadcasts, start/restart acknowledgements and notifications carry the selected mode. The round score snapshot retains that mode for the existing leaderboard record. Shared bonus types and protocol section 9.4 were already frozen, so neither changed. Server integration tests cover default mode, supported mode selection, late joins, host rejection, invalid values, running-phase rejection, room isolation, restart behavior, score persistence, and no mutation/broadcast on rejected changes. Updated the root README. The client still owns and must separately implement/apply the 250 ms interval; this server PR does not claim client-side mode integration is complete.
+
+Verified on Node.js `v26.14.0` and npm `11.21.3`: `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm test`, `npm run coverage`, `npm run build`, and `git diff --check` passed. Tests: 685 client and 76 server. Client coverage: 99.75% statements, 99.32% branches, 100% functions, and 100% lines. Server coverage: 93.73% statements, 91.66% branches, 95.96% functions, and 95.63% lines. Combined coverage: 96.95% statements, 95.34% branches, 98.65% functions, and 97.92% lines. Server tests print the expected failure log from the existing storage-failure test while the suite passes.
+
 ### Bonus A5 — Verify bonus integration without weakening the mandatory gate
 
 **Why / dependency:** Bonus features must not regress mandatory behavior or lower its quality bar.

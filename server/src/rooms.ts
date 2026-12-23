@@ -1,15 +1,19 @@
 import type {
   Ack,
   AckFailure,
+  BonusClientToServerEvents,
+  BonusGameRoundData,
   BonusLinesClearedData,
-  BonusScoreClientToServerEvents,
-  BonusScoreServerToClientEvents,
+  BonusMode,
+  BonusRoomJoinData,
+  BonusServerToClientEvents,
+  RoomModeData,
+  RoomSetModePayload,
   GameOverPayload,
   LineClearCount,
   PieceRequestData,
   PieceType,
   Spectrum,
-  RoomJoinData,
 } from '@red-tetris/shared'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
@@ -17,14 +21,14 @@ import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
 import type { CompletedRoundScore, ScoreStore } from './bonus/score-store.js'
 
-export type RuntimeClientEvents = BonusScoreClientToServerEvents
-export type RuntimeServerEvents = BonusScoreServerToClientEvents
+export type RuntimeClientEvents = BonusClientToServerEvents
+export type RuntimeServerEvents = BonusServerToClientEvents
 type ServerSocket = Socket<RuntimeClientEvents, RuntimeServerEvents>
 type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 type AcceptedLineClear = { result: BonusLinesClearedData }
 type PlayerRoundScore = { playerId: string; playerName: string; score: number }
-type RoundScoreState = { roundId: string; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
+type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
 
 export type PieceTypePicker = () => PieceType
 
@@ -149,7 +153,7 @@ export function registerRoomHandlers(
           throw error
         }
 
-        const response: Ack<RoomJoinData> = {
+        const response: Ack<BonusRoomJoinData> = {
           ok: true,
           data: {
             room: game.room,
@@ -157,11 +161,23 @@ export function registerRoomHandlers(
             phase: game.phase,
             roundId: game.roundId,
             players: game.players.map(toRoomPlayer),
+            mode: game.mode,
           },
         }
         socket.to(transportRoom(game.room)).emit('room:playerJoined', { player: toPlayer(player) })
         if (player.host) io.to(transportRoom(game.room)).emit('room:hostChanged', player.toSummary())
         return response
+      })
+    })
+
+    socket.on('room:setMode', (payload, ack) => {
+      runCommand('room:setMode', payload, ack, async () => {
+        const membership = memberships.get(socket.id)
+        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
+        const mode = membership.game.setMode(membership.player.playerId, (payload as RoomSetModePayload).mode)
+        const data: RoomModeData = { mode }
+        io.to(transportRoom(membership.game.room)).emit('room:modeChanged', data)
+        return { ok: true, data }
       })
     })
 
@@ -199,7 +215,7 @@ export function registerRoomHandlers(
         spectrumSequences.set(game, new Map())
         topOutEventIds.set(game, new Map())
         beginScoreRound(game)
-        const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
+        const data: BonusGameRoundData = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()), mode: game.mode }
         io.to(transportRoom(game.room)).emit('game:started', data)
         return { ok: true, data }
       })
@@ -215,7 +231,7 @@ export function registerRoomHandlers(
         spectrumSequences.set(game, new Map())
         topOutEventIds.set(game, new Map())
         beginScoreRound(game)
-        const data = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()) }
+        const data: BonusGameRoundData = { roundId, players: game.players.filter((member) => member.active).map((member) => member.toSummary()), mode: game.mode }
         io.to(transportRoom(game.room)).emit('game:restarted', data)
         return { ok: true, data }
       })
@@ -451,6 +467,7 @@ function beginScoreRound(game: Game): void {
   if (game.roundId === null) throw new Error('Cannot initialize scores without a current round')
   roundScores.set(game, {
     roundId: game.roundId,
+    mode: game.mode,
     players: new Map(game.players.map((player) => [player.playerId, {
       playerId: player.playerId,
       playerName: player.playerName,
@@ -484,7 +501,7 @@ function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = fal
       playerName: player.playerName,
       score: player.score,
       completedAt,
-      mode: 'classic',
+      mode: scoreState.mode,
     }))
     void Promise.resolve()
       .then(() => scoreStore.recordCompletedRound(entries))

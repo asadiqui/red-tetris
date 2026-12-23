@@ -72,6 +72,10 @@ Example response:
 }
 ```
 
+### Bonus room modes
+
+Rooms default to `classic`. The host can select `classic` or `increased_gravity` with `room:setMode` while the room is waiting or over; members receive `room:modeChanged`, and later joiners and round start/restart payloads receive the selected mode. The server validates host permission and phase, retains the selection for the room, and stores the mode with completed scores. Under the agreed contract, `increased_gravity` means a 250 ms drop interval instead of the classic 500 ms; applying that interval is client work. See section 9.4 of [`docs/protocol.md`](docs/protocol.md).
+
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 
 The supported toolchain is Node.js 26.x and npm 11.x (`.nvmrc` pins Node 26.14.0). For production, build the packages with `npm run build`, then start the server with `npm run start --workspace=@red-tetris/server`. The server listens on `PORT` (default 3004), serves `client/dist/index.html` at `/` and as the fallback for non-static paths, and serves static files from that build directory. Missing files with known asset extensions return 404, so the client can display its invalid-address screen for other paths; route values ending in a recognized asset extension are treated as asset requests. If the client build is absent, SPA requests return 503. Dotfiles, dependency directories, and source maps are not served. `/health` returns a minimal readiness response. During development, `npm run dev:server` and `npm run dev:client` run separately; Vite proxies Socket.IO at `/socket.io` to `VITE_SERVER_URL` (default `http://localhost:3004`).

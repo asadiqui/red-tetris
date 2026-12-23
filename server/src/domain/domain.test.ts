@@ -101,6 +101,28 @@ describe('Piece', () => {
 })
 
 describe('Game', () => {
+  it('defaults each room to classic and changes mode only for its host outside a running round', () => {
+    const red = new Game('red')
+    const blue = new Game('blue')
+    red.addPlayer(player('red-host', 'red'))
+    red.addPlayer(player('red-guest', 'red'))
+    blue.addPlayer(player('blue-host', 'blue'))
+
+    expect(red.mode).toBe('classic')
+    expect(blue.mode).toBe('classic')
+    expect(red.setMode('red-host', 'increased_gravity')).toBe('increased_gravity')
+    expect(red.mode).toBe('increased_gravity')
+    expect(blue.mode).toBe('classic')
+    expectDomainError(() => red.setMode('red-guest', 'classic'), 'HOST_ONLY')
+    expect(red.mode).toBe('increased_gravity')
+    expectDomainError(() => red.setMode('red-host', 'unknown'), 'BAD_REQUEST')
+    expect(red.mode).toBe('increased_gravity')
+
+    red.startRound('red-host', 'round-1')
+    expectDomainError(() => red.setMode('red-host', 'classic'), 'GAME_ALREADY_RUNNING')
+    expect(red.mode).toBe('increased_gravity')
+  })
+
   it('keeps independent room state and exposes defensive membership and winner views', () => {
     const red = new Game('red')
     const blue = new Game('blue')
