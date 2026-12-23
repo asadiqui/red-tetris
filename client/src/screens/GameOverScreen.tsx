@@ -4,8 +4,14 @@ import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
 import { Overlay } from '../components/Overlay'
+import { Scoreboard } from '../components/Scoreboard'
 import type { RoomCommands } from '../game/roomCommands'
-import { selectIsHost, selectOpponents, selectVisibleBoard } from '../store/selectors'
+import {
+  selectIsHost,
+  selectOpponents,
+  selectRankedScores,
+  selectVisibleBoard,
+} from '../store/selectors'
 import type { RootState } from '../store/store'
 import { PANEL, PANEL_TITLE, PRIMARY_BUTTON } from '../theme/ui'
 
@@ -31,6 +37,7 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
   const isHost = useSelector(selectIsHost)
   const board = useSelector(selectVisibleBoard)
   const opponents = useSelector(selectOpponents)
+  const rankedScores = useSelector(selectRankedScores)
 
   return (
     <section className="flex w-full flex-col items-center gap-4">
@@ -54,6 +61,7 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
               </>
             )}
           </div>
+          {reason !== null && <Scoreboard players={rankedScores} playerId={playerId} />}
           <CommandError />
           {isHost ? (
             <button

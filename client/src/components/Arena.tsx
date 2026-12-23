@@ -7,6 +7,7 @@ import { splitOpponents, type OpponentSide } from './opponentSides'
 type ArenaProps = {
   readonly board: ReactNode
   readonly next?: ReactNode
+  readonly score?: ReactNode
   readonly opponents: readonly SessionPlayer[]
   readonly roundRunning: boolean
 }
@@ -25,7 +26,7 @@ const SIDE_AREA: Readonly<Record<OpponentSide, string>> = {
 
 const SIDE_PANEL = 'w-full max-w-xs sm:w-48'
 
-export function Arena({ board, next, opponents, roundRunning }: ArenaProps) {
+export function Arena({ board, next, score, opponents, roundRunning }: ArenaProps) {
   const sides = splitOpponents(opponents)
   const layout = next === undefined ? LAYOUT.withoutNext : LAYOUT.withNext
 
@@ -36,9 +37,16 @@ export function Arena({ board, next, opponents, roundRunning }: ArenaProps) {
     >
       <div className="[grid-area:board]">{board}</div>
       {next !== undefined && (
-        <CyberFrame size="small" className={`${SIDE_PANEL} [grid-area:next]`} innerClassName="p-4">
-          {next}
-        </CyberFrame>
+        <div className={`${SIDE_PANEL} flex flex-col gap-4 [grid-area:next]`}>
+          <CyberFrame size="small" innerClassName="p-4">
+            {next}
+          </CyberFrame>
+          {score !== undefined && (
+            <CyberFrame size="small" innerClassName="p-4">
+              {score}
+            </CyberFrame>
+          )}
+        </div>
       )}
       {opponents.length === 0 ? (
         <CyberFrame size="small" className={`${SIDE_PANEL} ${SIDE_AREA.left}`} innerClassName="p-4">

@@ -16,6 +16,7 @@ import {
   playerEliminated,
   playerJoined,
   playerLeft,
+  scoreUpdated,
   roundStarted,
   spectrumPublished,
   spectrumUpdated,
@@ -64,6 +65,12 @@ export const createSocketRoom =
       }
     }
 
+    const recordOwnScore = (ack: Ack<{ readonly totalScore?: unknown }>, roundId: string) => {
+      const { playerId } = store.getState().session
+      if (!ack.ok || typeof ack.data.totalScore !== 'number' || playerId === null) return
+      store.dispatch(scoreUpdated({ roundId, playerId, totalScore: ack.data.totalScore }))
+    }
+
     const sendReport = (sender: CommandSender, report: PlayReport, roundId: string) => {
       switch (report.kind) {
         case 'spectrum': {
@@ -85,7 +92,10 @@ export const createSocketRoom =
               eventId: `clear-${nextEventNumber++}`,
               count: report.count,
             })
-            .then(reportUnexpectedFailure, onSendRejected)
+            .then((ack) => {
+              reportUnexpectedFailure(ack)
+              recordOwnScore(ack, roundId)
+            }, onSendRejected)
           return
         case 'topOut':
           sender
@@ -129,6 +139,7 @@ export const createSocketRoom =
       socket.on('spectrum:updated', (payload) => dispatchIfCurrent(spectrumUpdated(payload)))
       socket.on('penalty:received', (payload) => dispatchIfCurrent(penaltyReceived(payload)))
       socket.on('player:eliminated', (payload) => dispatchIfCurrent(playerEliminated(payload)))
+      socket.on('score:updated', (payload) => dispatchIfCurrent(scoreUpdated(payload)))
     }
 
     const join = () => {

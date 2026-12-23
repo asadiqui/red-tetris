@@ -12,7 +12,7 @@ const namesOn = (side: 'left' | 'right') => {
     ? []
     : within(region)
         .getAllByTestId('opponent')
-        .map((card) => card.textContent)
+        .map((card) => card.querySelector('[title]')?.textContent)
 }
 
 const renderArena = (count: number, withNext = true) =>
@@ -48,6 +48,29 @@ describe('Arena', () => {
     renderArena(2)
     expect(screen.getByTestId('board')).toBeInTheDocument()
     expect(screen.getByText('next piece')).toBeInTheDocument()
+  })
+
+  it('shows the score panel under the next piece', () => {
+    render(
+      <Arena
+        board={<div />}
+        next={<p>next piece</p>}
+        score={<p>your score</p>}
+        opponents={players(1)}
+        roundRunning
+      />,
+    )
+    const next = screen.getByText('next piece')
+    const score = screen.getByText('your score')
+    expect(next.compareDocumentPosition(score) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(next.closest('[data-testid="cyber-frame"]')).not.toBe(
+      score.closest('[data-testid="cyber-frame"]'),
+    )
+  })
+
+  it('shows no score panel without the next piece', () => {
+    render(<Arena board={<div />} score={<p>your score</p>} opponents={[]} roundRunning />)
+    expect(screen.queryByText('your score')).toBeNull()
   })
 
   it('leaves out the next-piece panel when it has none', () => {

@@ -48,13 +48,15 @@ describe('OpponentList', () => {
     ]
     const { rerender } = render(<OpponentList side="left" opponents={opponents} roundRunning />)
     const [bob, carol] = screen.getAllByTestId('opponent')
-    expect(bob).toHaveTextContent('BobHost')
-    expect(carol).toHaveTextContent('CarolOut')
+    expect(within(bob).getByText('Host')).toBeInTheDocument()
+    expect(within(carol).getByText('Out')).toBeInTheDocument()
+    expect(within(bob).queryByText('Out')).toBeNull()
     expect(carol).toHaveClass('opacity-50')
 
     rerender(<OpponentList side="left" opponents={opponents} roundRunning={false} />)
-    expect(screen.getAllByTestId('opponent')[1]).toHaveTextContent(/^Carol$/)
-    expect(screen.getAllByTestId('opponent')[1]).not.toHaveClass('opacity-50')
+    const carolAfter = screen.getAllByTestId('opponent')[1]
+    expect(within(carolAfter).queryByText('Out')).toBeNull()
+    expect(carolAfter).not.toHaveClass('opacity-50')
   })
 
   it('shows no avatar, and the full name on hover when it is cut short', () => {
@@ -64,6 +66,13 @@ describe('OpponentList', () => {
     expect(within(card).getByText(name)).toHaveAttribute('title', name)
     expect(within(card).getByText(name)).toHaveClass('truncate')
     expect(card.querySelectorAll('.rounded-full')).toHaveLength(1)
+  })
+
+  it('shows the score of each opponent with grouped thousands', () => {
+    render(
+      <OpponentList side="left" opponents={[member('bob', 'Bob', { score: 2300 })]} roundRunning />,
+    )
+    expect(screen.getByTestId('opponent-score')).toHaveTextContent('score 2,300')
   })
 
   it('puts each opponent in its own frame', () => {
