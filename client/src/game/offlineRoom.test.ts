@@ -57,6 +57,14 @@ describe('createOfflineRoom', () => {
     expect(session.players[0].active).toBe(true)
   })
 
+  it('changes the mode at once and plays the round in it', () => {
+    const { store, room } = joinedRoom()
+    room.commands.setMode('increased_gravity')
+    expect(store.getState().session.mode).toBe('increased_gravity')
+    room.commands.start()
+    expect(store.getState().session.mode).toBe('increased_gravity')
+  })
+
   it('ends the round with solo_top_out and no winner once the player tops out', () => {
     const { store, room } = joinedRoom()
     room.commands.start()

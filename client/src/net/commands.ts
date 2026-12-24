@@ -1,8 +1,8 @@
 import type {
   Ack,
-  BonusScoreClientToServerEvents as ClientToServerEvents,
-  BonusScoreServerToClientEvents as ServerToClientEvents,
-  CommandName,
+  BonusClientToServerEvents as ClientToServerEvents,
+  BonusServerToClientEvents as ServerToClientEvents,
+  BonusCommandName as CommandName,
 } from '@red-tetris/shared'
 import type { Socket } from 'socket.io-client'
 import { ConnectionClosedError } from './errors'

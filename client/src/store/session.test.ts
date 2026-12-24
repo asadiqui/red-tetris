@@ -1,4 +1,4 @@
-import type { RoomJoinData, Spectrum } from '@red-tetris/shared'
+import type { BonusMode, RoomJoinData, Spectrum } from '@red-tetris/shared'
 import { describe, expect, it } from 'vitest'
 import { deepFreeze } from '../test/boardArt'
 import {
@@ -10,6 +10,7 @@ import {
   joinFailed,
   joinRequested,
   joinSucceeded,
+  modeChanged,
   playerEliminated,
   playerJoined,
   playerLeft,
@@ -405,5 +406,70 @@ describe('sessionReducer: scores', () => {
       roundStarted({ roundId: 'round-2', players: [{ playerId: 'bob', playerName: 'Bob' }] }),
     )
     expect(next.players.map((member) => member.score)).toEqual(next.players.map(() => 0))
+  })
+})
+
+describe('room mode', () => {
+  const FAST: BonusMode = 'increased_gravity'
+  const UNKNOWN = 'sideways' as BonusMode
+  const fastLobby = () => sessionReducer(joined(), modeChanged({ mode: FAST }))
+
+  it('is classic before joining and when the join answer has no mode', () => {
+    expect(initialSessionState.mode).toBe('classic')
+    expect(joined().mode).toBe('classic')
+  })
+
+  it('comes from the join answer, and does not carry over to another room', () => {
+    const fast = sessionReducer(joined(), joinSucceeded({ ...joinData, mode: FAST }))
+    expect(fast.mode).toBe(FAST)
+    expect(sessionReducer(fast, joinSucceeded({ ...joinData, room: 'blue' })).mode).toBe('classic')
+  })
+
+  it('follows room:modeChanged both ways without mutating state', () => {
+    const fast = sessionReducer(deepFreeze(joined()), modeChanged({ mode: FAST }))
+    expect(fast.mode).toBe(FAST)
+    expect(sessionReducer(fast, modeChanged({ mode: 'classic' })).mode).toBe('classic')
+  })
+
+  it('clears an earlier refused command when it changes', () => {
+    const refused = sessionReducer(
+      joined(),
+      errorReported({ code: 'BAD_REQUEST', message: 'Unknown mode' }),
+    )
+    expect(sessionReducer(refused, modeChanged({ mode: FAST })).lastError).toBeNull()
+  })
+
+  it('takes the mode a round starts with, and keeps the current one if it is missing', () => {
+    const round = { roundId: ROUND, players: [] }
+    expect(sessionReducer(joined(), roundStarted({ ...round, mode: FAST })).mode).toBe(FAST)
+    expect(sessionReducer(fastLobby(), roundStarted({ ...round, mode: 'classic' })).mode).toBe(
+      'classic',
+    )
+    expect(sessionReducer(fastLobby(), roundStarted(round)).mode).toBe(FAST)
+  })
+
+  it('survives a new host and the end of the round', () => {
+    const newHost = sessionReducer(
+      fastLobby(),
+      hostChanged({ playerId: 'me', playerName: 'Alice' }),
+    )
+    const started = sessionReducer(newHost, roundStarted({ roundId: ROUND, players: [] }))
+    const over = sessionReducer(
+      started,
+      gameOver({ roundId: ROUND, reason: 'no_active_players', winner: null }),
+    )
+    expect(over.phase).toBe('over')
+    expect(over.mode).toBe(FAST)
+  })
+
+  it('treats a mode this client does not know as classic', () => {
+    expect(sessionReducer(joined(), joinSucceeded({ ...joinData, mode: UNKNOWN })).mode).toBe(
+      'classic',
+    )
+    expect(sessionReducer(fastLobby(), modeChanged({ mode: UNKNOWN })).mode).toBe('classic')
+    expect(
+      sessionReducer(fastLobby(), roundStarted({ roundId: ROUND, players: [], mode: UNKNOWN }))
+        .mode,
+    ).toBe('classic')
   })
 })

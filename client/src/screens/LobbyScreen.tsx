@@ -1,6 +1,8 @@
 import { useSelector } from 'react-redux'
 import { CommandError } from '../components/CommandError'
 import { CopyButton } from '../components/CopyButton'
+import { ModeSelector } from '../components/ModeSelector'
+import { MODE_TEXT } from '../components/modeText'
 import type { RoomCommands } from '../game/roomCommands'
 import { selectIsHost } from '../store/selectors'
 import type { RootState } from '../store/store'
@@ -29,6 +31,7 @@ export function LobbyScreen({ commands }: LobbyScreenProps) {
   const players = useSelector((state: RootState) => state.session.players)
   const playerId = useSelector((state: RootState) => state.session.playerId)
   const isHost = useSelector(selectIsHost)
+  const mode = useSelector((state: RootState) => state.session.mode)
 
   return (
     <section className={`${PANEL} flex w-full max-w-2xl flex-col gap-6 p-5 sm:p-6`}>
@@ -87,6 +90,15 @@ export function LobbyScreen({ commands }: LobbyScreenProps) {
           })}
         </ul>
       </div>
+
+      {isHost ? (
+        <ModeSelector legend="Mode" onChoose={commands.setMode} />
+      ) : (
+        <p aria-live="polite" data-testid="mode" className="font-sans text-sm text-neutral-400">
+          Mode: <strong className="text-neutral-100">{MODE_TEXT[mode].name}</strong>.{' '}
+          {MODE_TEXT[mode].description}
+        </p>
+      )}
 
       <CommandError />
       {isHost ? (

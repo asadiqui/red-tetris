@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { BOARD_HEIGHT, BOARD_WIDTH } from '../engine/constants'
 import { createLocalPieceSource } from '../game/pieceSource'
 import type { RoomCommands } from '../game/roomCommands'
+import { hostChanged, modeChanged } from '../store/actions'
 import { alwaysPick } from '../test/pieces'
 import { member, renderWithStore } from '../test/renderWithStore'
 import { DisconnectedScreen } from './DisconnectedScreen'
@@ -20,7 +21,11 @@ import { PlayingScreen } from './PlayingScreen'
 const route = { room: 'red', playerName: 'Alice' }
 const me = (change = {}) => member('me', 'Alice', change)
 const bob = (change = {}) => member('bob', 'Bob', change)
-const commands = (): RoomCommands => ({ start: vi.fn(), restart: vi.fn() })
+const commands = (): RoomCommands => ({
+  start: vi.fn(),
+  restart: vi.fn(),
+  setMode: vi.fn(),
+})
 
 describe('InvalidUrlScreen', () => {
   it('shows the parse message as an alert', () => {
@@ -419,5 +424,85 @@ describe('GameOverScreen', () => {
     expect(screen.getByRole('status').querySelectorAll('p')).toHaveLength(1)
     expect(screen.queryByRole('region', { name: 'Final scores' })).toBeNull()
     expect(container.querySelector('table, canvas, svg')).toBeNull()
+  })
+})
+
+describe('room mode', () => {
+  const asHost = [me({ host: true }), bob()]
+  const asGuest = [me(), bob({ host: true })]
+  const FAST = 'increased_gravity' as const
+
+  describe.each([
+    ['waiting room', 'waiting', 'Mode', LobbyScreen],
+    ['game over', 'over', 'Next round', GameOverScreen],
+  ] as const)('%s', (_label, phase, legend, Screen) => {
+    const show = (session: object) => {
+      const room = commands()
+      const view = renderWithStore(<Screen commands={room} />, {
+        session: { phase, room: 'red', roundId: null, playerId: 'me', ...session },
+      })
+      return { room, ...view }
+    }
+
+    it('lets the host choose, and marks only the mode the server confirmed', async () => {
+      const { room, store } = show({ players: asHost })
+      const group = within(screen.getByRole('group', { name: legend }))
+      const classic = group.getByRole('radio', { name: /^Classic/ })
+      const fast = group.getByRole('radio', { name: /^Fast/ })
+      expect(classic).toBeChecked()
+
+      await userEvent.click(fast)
+      expect(room.setMode).toHaveBeenCalledExactlyOnceWith(FAST)
+      expect(classic).toBeChecked()
+      expect(fast).not.toBeChecked()
+
+      act(() => {
+        store.dispatch(modeChanged({ mode: FAST }))
+      })
+      expect(fast).toBeChecked()
+      await userEvent.click(classic)
+      expect(room.setMode).toHaveBeenLastCalledWith('classic')
+    })
+
+    it('shows the mode to other players, updating live, without controls', () => {
+      const { store } = show({ players: asGuest })
+      expect(screen.queryByRole('radio')).toBeNull()
+      expect(screen.getByTestId('mode')).toHaveTextContent(`${legend}: Classic`)
+      act(() => {
+        store.dispatch(modeChanged({ mode: FAST }))
+      })
+      expect(screen.getByTestId('mode')).toHaveTextContent(`${legend}: Fast`)
+    })
+
+    it('gives the controls to a new host, on the current mode', () => {
+      const { store } = show({ players: asGuest, mode: FAST })
+      act(() => {
+        store.dispatch(hostChanged({ playerId: 'me', playerName: 'Alice' }))
+      })
+      expect(screen.getByRole('radio', { name: /^Fast/ })).toBeChecked()
+      expect(screen.queryByTestId('mode')).toBeNull()
+    })
+  })
+
+  it.each([
+    ['host', asHost],
+    ['other player', asGuest],
+  ])('tags a Fast round for the %s, with no controls', (_label, players) => {
+    const source = createLocalPieceSource(alwaysPick('T'))
+    renderWithStore(<PlayingScreen pieceSource={source} />, {
+      session: { phase: 'running', roundId: 'r1', playerId: 'me', players, mode: FAST },
+      play: { roundId: 'r1' },
+    })
+    expect(screen.getByTitle('Increased gravity')).toHaveTextContent('Fast')
+    expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('shows no tag in a Classic round', () => {
+    const source = createLocalPieceSource(alwaysPick('T'))
+    renderWithStore(<PlayingScreen pieceSource={source} />, {
+      session: { phase: 'running', roundId: 'r1', playerId: 'me', players: asHost },
+      play: { roundId: 'r1' },
+    })
+    expect(screen.queryByTitle('Increased gravity')).toBeNull()
   })
 })

@@ -1,0 +1,8 @@
+import type { BonusMode } from '@red-tetris/shared'
+
+export const MODES: readonly BonusMode[] = ['classic', 'increased_gravity']
+
+export const MODE_TEXT: Readonly<Record<BonusMode, { name: string; description: string }>> = {
+  classic: { name: 'Classic', description: 'Normal speed.' },
+  increased_gravity: { name: 'Fast', description: 'Pieces fall twice as fast.' },
+}

@@ -2,6 +2,7 @@ import { createAction } from '@reduxjs/toolkit'
 import type { Palette } from './settings'
 import type {
   AckFailure,
+  BonusMode,
   GameOverPayload,
   GameRoundData,
   PenaltyReceivedPayload,
@@ -10,6 +11,7 @@ import type {
   RoomHostChangedPayload,
   RoomJoinData,
   RoomJoinPayload,
+  RoomModeData,
   RoomPlayerJoinedPayload,
   RoomPlayerLeftPayload,
   ScoreUpdatedPayload,
@@ -19,22 +21,25 @@ import type {
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected'
 export type ClientError = AckFailure['error']
 
+type WithMode<T> = T & { readonly mode?: BonusMode }
+
 export const connectionChanged = createAction<ConnectionStatus>('session/connectionChanged')
 export const connectionLost = createAction('session/connectionLost')
 export const joinRequested =
   createAction<Omit<RoomJoinPayload, 'requestId'>>('session/joinRequested')
-export const joinSucceeded = createAction<RoomJoinData>('session/joinSucceeded')
+export const joinSucceeded = createAction<WithMode<RoomJoinData>>('session/joinSucceeded')
 export const joinFailed = createAction<ClientError>('session/joinFailed')
 export const playerJoined = createAction<RoomPlayerJoinedPayload>('session/playerJoined')
 export const playerLeft = createAction<RoomPlayerLeftPayload>('session/playerLeft')
 export const hostChanged = createAction<RoomHostChangedPayload>('session/hostChanged')
+export const modeChanged = createAction<RoomModeData>('session/modeChanged')
 export const spectrumUpdated = createAction<SpectrumUpdatedPayload>('session/spectrumUpdated')
 export const playerEliminated = createAction<PlayerEliminatedPayload>('session/playerEliminated')
 export type ScoreUpdate = Pick<ScoreUpdatedPayload, 'roundId' | 'playerId' | 'totalScore'>
 export const scoreUpdated = createAction<ScoreUpdate>('session/scoreUpdated')
 export const errorReported = createAction<ClientError>('session/errorReported')
 
-export const roundStarted = createAction<GameRoundData>('round/started')
+export const roundStarted = createAction<WithMode<GameRoundData>>('round/started')
 export const gameOver = createAction<GameOverPayload>('round/over')
 
 export const piecesReceived = createAction<PieceRequestData>('play/piecesReceived')

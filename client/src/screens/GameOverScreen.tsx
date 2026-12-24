@@ -3,6 +3,8 @@ import { useSelector } from 'react-redux'
 import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
 import { Board } from '../components/Board'
+import { ModeSelector } from '../components/ModeSelector'
+import { MODE_TEXT } from '../components/modeText'
 import { Overlay } from '../components/Overlay'
 import { Scoreboard } from '../components/Scoreboard'
 import type { RoomCommands } from '../game/roomCommands'
@@ -35,6 +37,7 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
   const reason = useSelector((state: RootState) => state.session.gameOverReason)
   const playerId = useSelector((state: RootState) => state.session.playerId)
   const isHost = useSelector(selectIsHost)
+  const mode = useSelector((state: RootState) => state.session.mode)
   const board = useSelector(selectVisibleBoard)
   const opponents = useSelector(selectOpponents)
   const rankedScores = useSelector(selectRankedScores)
@@ -62,6 +65,13 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
             )}
           </div>
           {reason !== null && <Scoreboard players={rankedScores} playerId={playerId} />}
+          {isHost ? (
+            <ModeSelector legend="Next round" onChoose={commands.setMode} compact />
+          ) : (
+            <p aria-live="polite" data-testid="mode" className="text-sm text-neutral-400">
+              Next round: <strong className="text-neutral-100">{MODE_TEXT[mode].name}</strong>
+            </p>
+          )}
           <CommandError />
           {isHost ? (
             <button

@@ -1,7 +1,7 @@
 import type {
   Ack,
-  BonusScoreServerToClientEvents as ServerToClientEvents,
-  CommandName,
+  BonusServerToClientEvents as ServerToClientEvents,
+  BonusCommandName as CommandName,
 } from '@red-tetris/shared'
 import { vi } from 'vitest'
 import type { CommandData, CommandPayload, RoomSocket } from '../net/commands'

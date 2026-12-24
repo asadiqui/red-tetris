@@ -13,7 +13,7 @@ import { member, renderWithStore, type StateOverrides } from './test/renderWithS
 // A connection that records calls and leaves the preloaded session alone.
 const fakeConnect = () => {
   const connection: RoomConnection = {
-    commands: { start: vi.fn(), restart: vi.fn() },
+    commands: { start: vi.fn(), restart: vi.fn(), setMode: vi.fn() },
     pieceSource: createLocalPieceSource(alwaysPick('O')),
     join: vi.fn(),
     dispose: vi.fn(),

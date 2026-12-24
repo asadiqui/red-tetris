@@ -1,4 +1,4 @@
-import type { Ack, ErrorCode } from '@red-tetris/shared'
+import type { Ack, BonusMode, ErrorCode } from '@red-tetris/shared'
 import { spectrum } from '../engine/board'
 import type { PieceSource } from '../game/pieceSource'
 import { playReports, type PlayReport } from '../game/playReports'
@@ -12,6 +12,7 @@ import {
   joinFailed,
   joinRequested,
   joinSucceeded,
+  modeChanged,
   penaltyReceived,
   playerEliminated,
   playerJoined,
@@ -133,6 +134,7 @@ export const createSocketRoom =
       socket.on('room:playerJoined', (payload) => dispatchIfCurrent(playerJoined(payload)))
       socket.on('room:playerLeft', (payload) => dispatchIfCurrent(playerLeft(payload)))
       socket.on('room:hostChanged', (payload) => dispatchIfCurrent(hostChanged(payload)))
+      socket.on('room:modeChanged', (payload) => dispatchIfCurrent(modeChanged(payload)))
       socket.on('game:started', (payload) => dispatchIfCurrent(roundStarted(payload)))
       socket.on('game:restarted', (payload) => dispatchIfCurrent(roundStarted(payload)))
       socket.on('game:over', (payload) => dispatchIfCurrent(gameOver(payload)))
@@ -164,6 +166,14 @@ export const createSocketRoom =
       }, onSendRejected)
     }
 
+    // Like a round start, the change itself comes from the notification: room:modeChanged
+    const setMode = (mode: BonusMode) => {
+      if (live === null) return
+      live.sender.send('room:setMode', { mode }).then((ack) => {
+        if (!ack.ok) store.dispatch(errorReported(ack.error))
+      }, onSendRejected)
+    }
+
     const pieceSource: PieceSource = async (request) => {
       if (live === null) throw new ConnectionClosedError()
       const ack = await live.sender.send('piece:request', request)
@@ -177,6 +187,7 @@ export const createSocketRoom =
       commands: {
         start: () => sendHostCommand('game:start'),
         restart: () => sendHostCommand('game:restart'),
+        setMode,
       },
       pieceSource,
       join,

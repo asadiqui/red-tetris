@@ -1,4 +1,4 @@
-import type { RoomJoinData } from '@red-tetris/shared'
+import type { BonusRoomJoinData } from '@red-tetris/shared'
 import { act, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,11 +14,12 @@ import { member, renderWithStore, type StateOverrides } from './test/renderWithS
 const alice = { playerId: 'p-alice', playerName: 'Alice' }
 const bob = { playerId: 'p-bob', playerName: 'Bob' }
 
-const joinData = (change: Partial<RoomJoinData> = {}): RoomJoinData => ({
+const joinData = (change: Partial<BonusRoomJoinData> = {}): BonusRoomJoinData => ({
   room: 'blue',
   player: { ...alice, host: false, active: true },
   phase: 'waiting',
   roundId: null,
+  mode: 'classic',
   players: [
     { ...bob, host: true, active: true, spectrum: null },
     { ...alice, host: false, active: true, spectrum: null },
@@ -54,7 +55,7 @@ const settle = async (ms = 0) => {
   })
 }
 
-const answerJoin = async (socket: FakeSocket, data: RoomJoinData) => {
+const answerJoin = async (socket: FakeSocket, data: BonusRoomJoinData) => {
   socket.last('room:join').answer({ ok: true, data })
   await settle()
 }
@@ -115,7 +116,13 @@ describe('joining a room whose round is over', () => {
   it('shows the real result once a round ends in this room', async () => {
     const { socket } = renderRoom('/blue/Alice')
     await answerJoin(socket(), joinData({ phase: 'over', roundId: 'round-blue' }))
-    act(() => socket().notify('game:restarted', { roundId: 'round-2', players: [alice, bob] }))
+    act(() =>
+      socket().notify('game:restarted', {
+        roundId: 'round-2',
+        mode: 'classic',
+        players: [alice, bob],
+      }),
+    )
     act(() =>
       socket().notify('game:over', { roundId: 'round-2', reason: 'last_player', winner: bob }),
     )
@@ -129,7 +136,13 @@ describe('a refused piece request while playing', () => {
   it('shows the server message and does not keep asking', async () => {
     const { socket } = renderRoom('/blue/Alice')
     await answerJoin(socket(), joinData())
-    act(() => socket().notify('game:started', { roundId: 'round-1', players: [alice, bob] }))
+    act(() =>
+      socket().notify('game:started', {
+        roundId: 'round-1',
+        mode: 'classic',
+        players: [alice, bob],
+      }),
+    )
     await settle()
     expect(socket().sentOf('piece:request')).toHaveLength(1)
     socket()

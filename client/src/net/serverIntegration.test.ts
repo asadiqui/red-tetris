@@ -547,3 +547,56 @@ describe('leaderboard from the real server (bonus A3)', () => {
     ])
   })
 })
+
+describe('room modes from the real server (bonus A4)', () => {
+  const FAST = 'increased_gravity'
+  const expectMode = (client: Client, mode: string) =>
+    vi.waitFor(() => expect(session(client).mode).toBe(mode), WAIT)
+
+  it('reaches everyone, including a late join, and stays through a restart', async () => {
+    const url = await startServer(['O'])
+    const alice = await joined(joinRoom(url, 'duo', 'Alice'))
+    const bob = await joined(joinRoom(url, 'duo', 'Bob'))
+    expect(session(alice).mode).toBe('classic')
+
+    alice.connection.commands.setMode(FAST)
+    await expectMode(alice, FAST)
+    await expectMode(bob, FAST)
+    const carol = await joined(joinRoom(url, 'duo', 'Carol'))
+    expect(session(carol).mode).toBe(FAST)
+    const other = await joined(joinRoom(url, 'elsewhere', 'Dan'))
+    expect(session(other).mode).toBe('classic')
+
+    alice.connection.commands.start()
+    for (const client of [alice, bob, carol]) await startPlaying(client)
+    await dropUntilToppedOut(alice)
+    await dropUntilToppedOut(bob)
+    await vi.waitFor(() => expect(session(alice).phase).toBe('over'), WAIT)
+    const firstRound = session(alice).roundId
+
+    alice.connection.commands.restart()
+    await vi.waitFor(() => expect(session(bob).roundId).not.toBe(firstRound), WAIT)
+    expect(session(bob).phase).toBe('running')
+    expect(session(bob).mode).toBe(FAST)
+    expectNoClientErrors(alice, bob, carol, other)
+  })
+
+  it('refuses a change from another player or during a round', async () => {
+    const url = await startServer(['O'])
+    const alice = await joined(joinRoom(url, 'duo', 'Alice'))
+    const bob = await joined(joinRoom(url, 'duo', 'Bob'))
+
+    bob.connection.commands.setMode(FAST)
+    await vi.waitFor(() => expect(session(bob).lastError?.code).toBe('HOST_ONLY'), WAIT)
+
+    alice.connection.commands.start()
+    await startPlaying(alice)
+    alice.connection.commands.setMode(FAST)
+    await vi.waitFor(
+      () => expect(session(alice).lastError?.code).toBe('GAME_ALREADY_RUNNING'),
+      WAIT,
+    )
+    expect(session(alice).mode).toBe('classic')
+    expect(session(bob).mode).toBe('classic')
+  })
+})
