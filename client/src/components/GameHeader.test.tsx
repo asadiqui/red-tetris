@@ -1,4 +1,4 @@
-import { act, screen, waitForElementToBeRemoved } from '@testing-library/react'
+import { act, screen, waitFor, waitForElementToBeRemoved } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -202,7 +202,8 @@ describe('GameHeader', () => {
       await openLeaderboard()
       await userEvent.click(screen.getByRole('button', { name: 'Close' }))
       await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
-      expect(screen.getByRole('button', { name: 'Leaderboard' })).toHaveFocus()
+      // React returns the focus in an effect cleanup, which can run just after the removal.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Leaderboard' })).toHaveFocus())
     })
 
     it('disappears at once when the round starts', async () => {
