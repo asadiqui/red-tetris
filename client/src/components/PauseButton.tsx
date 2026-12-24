@@ -9,16 +9,11 @@ export function PauseButton() {
   const dispatch = useDispatch()
   const available = useSelector((state: RootState) => canPause(state.play))
   const paused = useSelector((state: RootState) => state.play.paused)
-  const onKeyUp = useKeepSpaceForGame()
+  const handlers = useKeepSpaceForGame(() => dispatch(pauseToggled()))
 
   if (!available) return null
   return (
-    <button
-      type="button"
-      onClick={() => dispatch(pauseToggled())}
-      onKeyUp={onKeyUp}
-      className={`${SMALL_HEADER_BUTTON} w-20 shrink-0`}
-    >
+    <button type="button" {...handlers} className={`${SMALL_HEADER_BUTTON} w-20 shrink-0`}>
       {paused ? 'Resume' : 'Pause'}
     </button>
   )

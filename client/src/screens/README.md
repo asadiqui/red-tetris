@@ -22,7 +22,7 @@ Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right a
 
 Pause (`PauseButton`) is shown only while a solo round is running; the P key does the same. `PlayingScreen` hides the board while paused, so a pause gives no time to plan. The server is not told, because it has no clock for a round.
 
-Mute (`MuteButton`) is shown everywhere, in a round too. Pause and Mute can keep focus from an earlier click, so while you play they ignore Space, which is the hard drop (`useKeepSpaceForGame`); Enter still works. The volume slider is in Settings.
+Mute (`MuteButton`) is shown everywhere, in a round too. Space is the hard drop, so Pause and Mute (`useKeepSpaceForGame`) drop focus after a mouse click and ignore Space while you play. Keyboard users keep their focus and can press them with Enter. The volume slider is in Settings.
 
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 

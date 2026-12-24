@@ -38,6 +38,13 @@ describe('PauseButton', () => {
     expect(screen.queryByRole('button', { name: /Pause|Resume/ })).not.toBeInTheDocument()
   })
 
+  it('drops focus after a mouse click, so Space does not resume', async () => {
+    const { store } = renderHeader({ session: running, play: solo })
+    await userEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    await userEvent.keyboard(' ')
+    expect(store.getState().play.paused).toBe(true)
+  })
+
   it('leaves Space to the hard drop while playing, and resumes with it while paused', async () => {
     const { store } = renderHeader({ session: running, play: solo })
     screen.getByRole('button', { name: 'Pause' }).focus()

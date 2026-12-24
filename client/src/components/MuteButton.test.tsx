@@ -26,6 +26,23 @@ describe('MuteButton', () => {
     expect(store.getState().settings.muted).toBe(muted)
   })
 
+  it('drops focus after a mouse click, so Space cannot press it during a pause', async () => {
+    const { store } = renderWithStore(<MuteButton />, {
+      play: { roundId: 'r1', solo: true, paused: true },
+    })
+    await userEvent.click(screen.getByRole('button'))
+    expect(screen.getByRole('button')).not.toHaveFocus()
+    await userEvent.keyboard(' ')
+    expect(store.getState().settings.muted).toBe(true)
+  })
+
+  it('keeps focus when pressed with the keyboard', async () => {
+    renderWithStore(<MuteButton />)
+    screen.getByRole('button').focus()
+    await userEvent.keyboard('{Enter}')
+    expect(screen.getByRole('button', { name: 'Unmute' })).toHaveFocus()
+  })
+
   it('still answers Enter while playing', async () => {
     const { store } = renderWithStore(<MuteButton />, { play: { roundId: 'r1' } })
     screen.getByRole('button').focus()
