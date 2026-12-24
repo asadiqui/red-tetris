@@ -2,33 +2,34 @@
 
 Every requirement in `en.subject.pdf` (v5.2), chapters IV, V and VII, with how it was checked and the result. Chapter VII itself only asks that the repository holds the project and that "the game must be fully functional", so the checklist is built from the requirement chapters.
 
-Checked on 2026-12-21 on Node 26.14.0 and npm 11.21.3. The quality gate first ran from a fresh `git worktree` of `401b030` (main `57f77e4` plus PR #36), then again on this branch with this step's changes; the numbers below are from the second run.
+First checked on 2026-12-21 and rechecked on 2026-12-24, on Node 26.14.0 and npm 11.21.3. The quality gate below ran on `main` at `24dfd10` (after PR #48) plus the layout fix made with this recheck. Rows marked "rechecked" were tried again in the browser (Chromium, production build).
 
 ## Quality gate
 
-| Command                                         | Result                                                             |
-| ----------------------------------------------- | ------------------------------------------------------------------ |
-| `npm ci`                                        | passed                                                             |
-| `npm run typecheck`                             | passed                                                             |
-| `npm run lint`                                  | passed                                                             |
-| `npm run format:check --workspace=client`       | passed                                                             |
-| `npm run build`                                 | passed                                                             |
-| `npm test`                                      | client 592 tests, server 48 tests, all passed                      |
-| `npm run coverage --workspace=client`           | 99.74% statements, 99.3% branches, 100% functions, 100% lines      |
-| `npm run coverage` (combined client and server) | 97.33% statements, 96.28% branches, 98.78% functions, 98.22% lines |
-| `npm audit --omit=dev`                          | 0 vulnerabilities in runtime dependencies                          |
+| Command                                    | Result                                                             |
+| ------------------------------------------ | ------------------------------------------------------------------ |
+| `npm ci`                                   | passed on 2026-12-21; CI also runs it on every pull request        |
+| `npm run typecheck`                        | passed                                                             |
+| `npm run lint`                             | passed                                                             |
+| `npm run format:check --workspace=client`  | passed                                                             |
+| `npm run build`                            | passed                                                             |
+| Tests (run by the coverage commands below) | client 875 tests, server 76 tests, all passed                      |
+| `npm run coverage --workspace=client`      | 99.8% statements, 99.15% branches, 100% functions, 100% lines      |
+| Combined client and server coverage        | 97.32% statements, 95.81% branches, 98.86% functions, 98.16% lines |
+| `npm audit --omit=dev`                     | 0 vulnerabilities in runtime dependencies                          |
 
 Thresholds are 70% statements, functions and lines and 50% branches, for the client alone and for the combined report.
 
-### Client lines still uncovered
+### Client branches still uncovered
 
-None of them is required behavior:
+Every client line is covered. These branches are not, and none of them is required behavior:
 
-| Where                         | What                                                                               | Why it stays                                                                      |
-| ----------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `components/HowToPlay.tsx:54` | Nothing had focus when the panel opened, so there is no element to return focus to | Defensive; a click on "?" always focuses the button                               |
-| `game/offlineRoom.ts:24`      | Top-out for a round other than the current one                                     | The offline room is a test stand-in; the app uses the socket room                 |
-| `net/socketRoom.ts:143`       | A join answer for a socket that is no longer current                               | Unreachable: closing a socket rejects its waiting commands first. Kept as a guard |
+| Where                                | What                                                            | Why it stays                                                                      |
+| ------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `components/useModalKeys.ts:9-12`    | A dialog that is not mounted, or nothing focused when it opened | Defensive; the button that opens a dialog has the focus                           |
+| `components/LeaderboardPanel.tsx:86` | Scores that arrive after the panel closed                       | Guard; closing the panel cancels the request                                      |
+| `game/offlineRoom.ts:29`             | Top-out for a round other than the current one                  | The offline room is a test stand-in; the app uses the socket room                 |
+| `net/socketRoom.ts:156`              | A join answer for a socket that is no longer current            | Unreachable: closing a socket rejects its waiting commands first. Kept as a guard |
 
 ## Requirements
 
@@ -45,16 +46,16 @@ None of them is required behavior:
 | 9   | 10×20 field (V.1)                                                                 | `BOARD_WIDTH = 10`, `BOARD_HEIGHT = 20`; `Board` renders 200 cells                                                                                                                                                                                                                                | Pass                 |
 | 10  | Same piece sequence for every player (V.1, V.2)                                   | `net/serverIntegration.test.ts` fixture 2: same descriptors whoever asks first, same falling piece and queue                                                                                                                                                                                      | Pass                 |
 | 11  | Clearing n lines sends n − 1 indestructible lines (V.1)                           | Fixture 3 (2 lines → 1 row at the opponent's next spawn, none to the clearer); `engine/board.test.ts` ("never clears a penalty row")                                                                                                                                                              | Pass                 |
-| 12  | Opponents' names and real-time spectrum (V.1)                                     | Fixture 3 (spectrum after each lock); manual: Bob saw Alice's heights after her drops                                                                                                                                                                                                             | Pass                 |
+| 12  | Opponents' names and real-time spectrum (V.1)                                     | Fixture 3 (spectrum after each lock); rechecked with five players: each opponent's heights changed after their drops                                                                                                                                                                              | Pass                 |
 | 13  | Original tetromino shapes and rotations (V.1)                                     | `engine/shapes.ts` follows the subject's figure (4×4 frames, four clockwise states); `engine/shapes.test.ts` checks four cells per state, the frame bounds and that each state is the previous one turned clockwise                                                                               | Pass                 |
-| 14  | No scoring; last player standing wins (V.1)                                       | No score code; fixture 7 (`last_player`)                                                                                                                                                                                                                                                          | Pass                 |
+| 14  | No scoring system; last player standing wins (V.1)                                | Fixture 7 (`last_player`): the server picks the winner from the players still in, never from scores. The score display and leaderboard are bonus features (VI) and do not affect the result                                                                                                       | Pass                 |
 | 15  | Solo and multiplayer (V.1, V.2.1)                                                 | Fixture 1 (solo top-out ends with no winner); fixtures 2–8                                                                                                                                                                                                                                        | Pass                 |
-| 16  | Constant fall speed (V.1.1)                                                       | One row per 500 ms tick (`TICK_INTERVAL_MS`)                                                                                                                                                                                                                                                      | Pass                 |
+| 16  | Constant fall speed (V.1.1)                                                       | One row per 500 ms tick in `classic`, the default mode. The bonus mode Fast (`increased_gravity`) uses a constant 250 ms and only applies if the host picks it; `game/useGameLoop.test.tsx` checks both                                                                                           | Pass                 |
 | 17  | A piece locks one frame after touching the pile (V.1.1)                           | `store/play.test.ts` ("grounds a resting piece, then locks it on the next tick"); `game/useGameLoop.test.tsx` (sliding off a ledge, soft drop locking a grounded piece)                                                                                                                           | Pass                 |
 | 18  | Left/Right move, Up rotate, Down soft drop, Space hard drop (V.1.1)               | `game/keys.ts` and its tests                                                                                                                                                                                                                                                                      | Pass                 |
 | 19  | Client/server over HTTP and Socket.IO (V.2)                                       | `net/openSocket.ts`; server on Node                                                                                                                                                                                                                                                               | Pass                 |
 | 20  | Same pieces in the same positions and coordinates, even at different times (V.2)  | Fixture 2: origin `{x:3, y:0}`, rotation 0, identical descriptors on later requests                                                                                                                                                                                                               | Pass                 |
-| 21  | No game data persistence (V.2)                                                    | No game data in the browser: no `sessionStorage`, IndexedDB or cookies, and the last name is kept in memory only. `localStorage` holds one display preference, the board palette (`red-tetris.palette`, bonus). The subject says persistence is not necessary, not that it is forbidden           | Pass                 |
+| 21  | Data persistence is not necessary (V.2)                                           | The mandatory game stores nothing. Two bonus features do: the server keeps finished scores in a JSON file that git ignores, and the browser keeps the board palette in `localStorage` (`red-tetris.palette`). The subject says persistence is not necessary, not that it is forbidden             | Pass                 |
 | 22  | Single Page Application (V.2, V.2.3)                                              | One `index.html` in the build; production server returns it for `/` and `/red/alice` (smoke test below)                                                                                                                                                                                           | Pass                 |
 | 23  | URL `/<room>/<player_name>`, with a router (V.2.1)                                | `BrowserRouter`; `routing/*.test.ts`; `/red/alice` joins; player names the server would serve as files are refused (#37)                                                                                                                                                                          | Pass                 |
 | 24  | First player is host and starts or restarts (V.2.1)                               | Fixtures 1 and 7; lobby tests (Start for the host only)                                                                                                                                                                                                                                           | Pass                 |
@@ -65,7 +66,25 @@ None of them is required behavior:
 | 29  | Server serves `index.html`, the bundle and static assets over HTTP (V.2.2, V.2.3) | Smoke test of the production build on port 3010: `/` and `/red/alice` 200 `text/html`; `/favicon.ico` 200 `image/x-icon`; the page loads `/assets/index-<hash>.js` and one CSS file. The bundle has a hashed name rather than `bundle.js`                                                         | Pass                 |
 | 30  | Avoid outdated libraries (V.2.3)                                                  | Current major versions (React 19, Vite 8, Socket.IO 4.8); `npm audit` clean                                                                                                                                                                                                                       | Pass                 |
 | 31  | No credentials, keys or env variables in the repository; `.env` ignored (V.2.5)   | No tracked `.env`, key or credential files, now or in history; history search for API keys, tokens and passwords found none; `.gitignore` ignores `.env` and `.env.*` except `.env.example`. **Added in this step:** `client/.env.example` (the local `client/.env` holds only `VITE_SERVER_URL`) | Pass                 |
-| 32  | The game is fully functional (VII)                                                | Fixtures 1–8 against the real server; manual multi-tab passes (Steps 6, 7 and the landing-page work)                                                                                                                                                                                              | Pass                 |
+| 32  | The game is fully functional (VII)                                                | Fixtures 1–8 against the real server; manual multi-tab passes; the five-player recheck below                                                                                                                                                                                                      | Pass                 |
+
+## Five-player recheck
+
+Five is the most players a room holds (`MAX_PLAYERS_PER_ROOM`, our limit, not the subject's). Played in five browser tabs against the production build:
+
+| Check                                                                                                                            | Result                                                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Start shown to the host only; a sixth player is refused with "This room is full"                                                 | Pass                                                                                                     |
+| Every player gets the same next piece at the start of the round                                                                  | Pass                                                                                                     |
+| All four opponents' names and spectrums visible around the board, with no horizontal scroll at 12 sizes from 375×740 to 1440×900 | Pass (after fix: at 768 px wide the panels were 1.5 px over each edge, and the board now shrinks to fit) |
+| No vertical scroll at 1024×768, 1280×800 and 1440×900                                                                            | Pass                                                                                                     |
+| A late player sees "Game in progress", joins after the round and plays the next one                                              | Pass                                                                                                     |
+| The host leaves mid-round: the round goes on, another player becomes host, wins and restarts                                     | Pass                                                                                                     |
+| Penalties, in a two-player room with a scripted opponent: clears of 1 and 3 lines give 0 and 2 rows, and those rows stay         | Pass                                                                                                     |
+
+## Bonus features
+
+Built after the mandatory part and described in section 9 of `docs/protocol.md`: scores and a saved leaderboard, room modes (Classic and Fast), and a colorblind palette, which is a client setting outside the protocol.
 
 ## Resolved item
 

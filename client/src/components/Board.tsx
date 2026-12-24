@@ -13,7 +13,7 @@ export function Board({ board }: BoardProps) {
         data-testid="board"
         role="img"
         aria-label="Game board"
-        className="grid w-[min(80vw,20rem,calc((100dvh_-_11rem)/2))] grid-cols-10 gap-px border border-neutral-800 bg-neutral-800/70"
+        className="grid w-[min(80vw,20rem,calc((100dvh_-_11rem)/2))] md:w-[min(20rem,calc(100vw_-_30.25rem),calc((100dvh_-_11rem)/2))] grid-cols-10 gap-px border border-neutral-800 bg-neutral-800/70"
       >
         {board.flatMap((row, y) =>
           row.map((cell, x) => (
