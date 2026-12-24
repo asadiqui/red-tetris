@@ -276,6 +276,27 @@ describe('PlayingScreen', () => {
     expect(store.getState().play.piece).not.toBeNull()
   })
 
+  it('hides the board while paused, and brings it back on resume', async () => {
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
+      play: { roundId: 'local-1', solo: true },
+    })
+    await act(async () => {})
+    await userEvent.keyboard(' ')
+    const filled = () =>
+      screen.getByTestId('board').querySelectorAll('[data-cell]:not([data-cell="empty"])')
+    expect(filled()).toHaveLength(8)
+
+    await userEvent.keyboard('p')
+    expect(screen.getByRole('status')).toHaveTextContent('Paused')
+    expect(filled()).toHaveLength(0)
+
+    await userEvent.keyboard('p')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(filled()).toHaveLength(8)
+    expect(store.getState().play.paused).toBe(false)
+  })
+
   it('tells an eliminated player to wait for the round to end', () => {
     renderWithStore(<PlayingScreen pieceSource={source()} />, {
       session: { phase: 'running', roundId: 'r1', playerId: 'me', players: [me(), bob()] },

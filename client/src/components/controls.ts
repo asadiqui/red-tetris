@@ -4,4 +4,5 @@ export const CONTROLS = [
   { key: 'ArrowUp', label: '\u2191', action: 'Rotate' },
   { key: 'ArrowDown', label: '\u2193', action: 'Soft drop' },
   { key: ' ', label: 'Space', action: 'Hard drop' },
+  { key: 'p', label: 'P', action: 'Pause (solo only)' },
 ] as const
