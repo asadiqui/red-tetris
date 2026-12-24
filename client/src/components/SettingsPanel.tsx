@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { PIECE_TYPES } from '../engine/types'
-import { paletteChosen } from '../store/actions'
+import { paletteChosen, volumeChosen } from '../store/actions'
 import { PALETTES, type Palette } from '../store/settings'
 import type { RootState } from '../store/store'
 import { CELL_STYLE } from '../theme/pieceStyle'
@@ -39,6 +39,8 @@ function PalettePreview({ palette }: { readonly palette: Palette }) {
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
   const dispatch = useDispatch()
   const current = useSelector((state: RootState) => state.settings.palette)
+  const volume = useSelector((state: RootState) => state.settings.volume)
+  const muted = useSelector((state: RootState) => state.settings.muted)
   const { dialog, onKeyDown } = useModalKeys(onClose)
 
   return (
@@ -94,6 +96,25 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
             )
           })}
         </fieldset>
+
+        <label className="flex flex-col gap-2 font-sans text-sm">
+          <span className="flex justify-between font-bold text-neutral-200">
+            Sound volume
+            <span aria-hidden="true" className="font-normal text-neutral-400">
+              {muted ? 'Muted' : `${volume}%`}
+            </span>
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={10}
+            value={volume}
+            aria-valuetext={muted ? 'Muted' : `${volume}%`}
+            onChange={(event) => dispatch(volumeChosen(event.target.valueAsNumber))}
+            className="w-full accent-crt-accent"
+          />
+        </label>
 
         <button type="button" onClick={onClose} className={`${PRIMARY_BUTTON} self-end`}>
           Close

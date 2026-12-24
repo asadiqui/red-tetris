@@ -20,6 +20,8 @@ The three panels are modal dialogs and share `useModalKeys` (`src/components/use
 
 Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right and out again before it is removed; with reduced motion, or when a round starts, it goes at once. It loads the server's top 50 each time it opens and on Refresh, shows 10, and Show more reveals 10 more at a time. A failed load shows an error and "Try again", and keeps any scores already shown. Names are not accounts, so no row is marked as yours.
 
+Mute (`MuteButton`) is shown everywhere, in a round too. It can keep focus from an earlier click, so while you play it ignores Space, which is the hard drop; Enter still works. The volume slider is in Settings.
+
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 
 ## Address rules

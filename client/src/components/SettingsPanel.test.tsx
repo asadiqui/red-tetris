@@ -59,6 +59,23 @@ describe('SettingsPanel', () => {
     }
   })
 
+  it('sets the volume with one labelled slider', () => {
+    const { store } = renderPanel()
+    const slider = screen.getByRole('slider', { name: /Sound volume/ })
+    expect(slider).toHaveValue('50')
+    fireEvent.change(slider, { target: { value: '80' } })
+    expect(store.getState().settings.volume).toBe(80)
+    expect(slider).toHaveAttribute('aria-valuetext', '80%')
+  })
+
+  it('says the sound is muted at volume 0', () => {
+    const { store } = renderPanel()
+    const slider = screen.getByRole('slider', { name: /Sound volume/ })
+    fireEvent.change(slider, { target: { value: '0' } })
+    expect(store.getState().settings.muted).toBe(true)
+    expect(slider).toHaveAttribute('aria-valuetext', 'Muted')
+  })
+
   it('closes with the Close button, Escape or a click outside, not a click inside', async () => {
     const { onClose } = renderPanel()
     await userEvent.click(screen.getByRole('heading', { name: 'Settings' }))
@@ -74,11 +91,15 @@ describe('SettingsPanel', () => {
     renderPanel('vivid')
     expect(radio(/Vivid/)).toHaveFocus()
     await userEvent.tab()
+    expect(screen.getByRole('slider')).toHaveFocus()
+    await userEvent.tab()
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
     await userEvent.tab()
     expect(radio(/Vivid/)).toHaveFocus()
     await userEvent.tab({ shift: true })
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    expect(screen.getByRole('slider')).toHaveFocus()
     await userEvent.tab({ shift: true })
     expect(radio(/Vivid/)).toHaveFocus()
   })

@@ -1,7 +1,19 @@
-import { DEFAULT_PALETTE, isPalette, type Palette } from './settings'
+import {
+  DEFAULT_VOLUME,
+  initialSettingsState,
+  isPalette,
+  isVolume,
+  type SettingsState,
+} from './settings'
 import { makeStore, type AppStore } from './store'
 
-export const PALETTE_STORAGE_KEY = 'red-tetris.palette'
+export const STORAGE_KEYS: Readonly<Record<keyof SettingsState, string>> = {
+  palette: 'red-tetris.palette',
+  volume: 'red-tetris.volume',
+  muted: 'red-tetris.muted',
+}
+
+const SETTING_NAMES = ['palette', 'volume', 'muted'] as const
 
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem'>
 
@@ -14,34 +26,49 @@ export function browserStorage(): KeyValueStorage | null {
   }
 }
 
-export function loadPalette(storage: KeyValueStorage | null): Palette {
-  if (storage === null) return DEFAULT_PALETTE
+const parseVolume = (saved: string | null): number => {
+  const volume = saved !== null && /^\d+$/.test(saved) ? Number(saved) : null
+  return isVolume(volume) ? volume : DEFAULT_VOLUME
+}
+
+export function loadSettings(storage: KeyValueStorage | null): SettingsState {
+  if (storage === null) return initialSettingsState
   try {
-    const saved = storage.getItem(PALETTE_STORAGE_KEY)
-    return isPalette(saved) ? saved : DEFAULT_PALETTE
+    const palette = storage.getItem(STORAGE_KEYS.palette)
+    const volume = parseVolume(storage.getItem(STORAGE_KEYS.volume))
+    return {
+      palette: isPalette(palette) ? palette : initialSettingsState.palette,
+      volume,
+      muted: volume === 0 || storage.getItem(STORAGE_KEYS.muted) === 'true',
+    }
   } catch (error) {
-    console.warn('Could not read the saved palette; using the default.', error)
-    return DEFAULT_PALETTE
+    console.warn('Could not read the saved settings; using the defaults.', error)
+    return initialSettingsState
   }
 }
 
-export function savePalette(storage: KeyValueStorage | null, palette: Palette): void {
+export function saveChangedSettings(
+  storage: KeyValueStorage | null,
+  before: SettingsState,
+  after: SettingsState,
+): void {
   if (storage === null) return
   try {
-    storage.setItem(PALETTE_STORAGE_KEY, palette)
+    for (const name of SETTING_NAMES) {
+      if (after[name] !== before[name]) storage.setItem(STORAGE_KEYS[name], String(after[name]))
+    }
   } catch (error) {
-    console.warn('Could not save the palette.', error)
+    console.warn('Could not save the settings.', error)
   }
 }
 
 export function createPersistedStore(storage: KeyValueStorage | null): AppStore {
-  const store = makeStore({ settings: { palette: loadPalette(storage) } })
-  let saved = store.getState().settings.palette
+  const store = makeStore({ settings: loadSettings(storage) })
+  let saved = store.getState().settings
   store.subscribe(() => {
-    const palette = store.getState().settings.palette
-    if (palette === saved) return
-    saved = palette
-    savePalette(storage, palette)
+    const before = saved
+    saved = store.getState().settings
+    if (saved !== before) saveChangedSettings(storage, before, saved)
   })
   return store
 }

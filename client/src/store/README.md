@@ -2,7 +2,7 @@
 
 Redux Toolkit store with three slices. `makeStore()` in `store.ts` builds it.
 
-`persistSettings.ts` is the client's only browser storage. `createPersistedStore(storage)`, which `main.tsx` uses, starts the store from the palette saved in `localStorage` under `red-tetris.palette` and saves it again whenever it changes. A missing or unknown saved value means `red`. If storage is blocked or a read or write fails, the game logs a warning and goes on with the palette in memory. Nothing about rooms, rounds or players is stored.
+`persistSettings.ts` is the client's only browser storage. `createPersistedStore(storage)`, which `main.tsx` uses, starts the store from the settings saved in `localStorage` (`red-tetris.palette`, `red-tetris.volume` and `red-tetris.muted`) and saves each one again when it changes. A missing or invalid saved value means the default. If storage is blocked or a read or write fails, the game logs a warning and goes on with the settings in memory. Nothing about rooms, rounds or players is stored.
 
 Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the development checks for serializable, never-mutated state. The reducers are plain functions, not `createSlice` with Immer: each returns a new state, or the same state when an action does not apply, so they follow the same no-mutation rule as the engine and are tested on deep-frozen state. Reducers call only the pure engine. They have no timers, sockets or other I/O.
 
@@ -41,6 +41,8 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | Field     | Meaning                                                                                                              |
 | --------- | -------------------------------------------------------------------------------------------------------------------- |
 | `palette` | board and Next cell colours: `red` (default), `colorblind` (Okabe-Ito, bold symbols) or `vivid`. Chosen in Settings. |
+| `volume`  | sound volume, a whole number from 0 to 100; 50 by default. Chosen in Settings.                                       |
+| `muted`   | whether sound is off. Always true at volume 0.                                                                       |
 
 ## Actions
 
@@ -65,6 +67,8 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `penaltyReceived(PenaltyReceivedPayload)`             | play: adds to the queue, except for another round, after a local top-out or after game over                                                                                                                                                                             |
 | `spectrumPublished()`                                 | play: increments `spectrumSequence`                                                                                                                                                                                                                                     |
 | `paletteChosen(palette)`                              | settings: switches the palette; ignores unknown values. No other action changes it, so it survives rooms, rounds and lost connections.                                                                                                                                  |
+| `volumeChosen(volume)`                                | settings: sets the volume; 0 mutes and any other value unmutes. Ignores invalid values.                                                                                                                                                                                 |
+| `muteToggled()`                                       | settings: mutes or unmutes. Unmuting at volume 0 goes back to the default volume.                                                                                                                                                                                       |
 
 Every notification for one round (`spectrumUpdated`, `playerEliminated`, `scoreUpdated`, `gameOver`, `penaltyReceived`, `piecesReceived`) is ignored if its `roundId` is not the current one. Moves, ticks, drops and spawns do nothing after a top-out or game over.
 

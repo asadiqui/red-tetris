@@ -53,3 +53,5 @@ export const penaltyReceived = createAction<PenaltyReceivedPayload>('play/penalt
 export const spectrumPublished = createAction('play/spectrumPublished')
 
 export const paletteChosen = createAction<Palette>('settings/paletteChosen')
+export const volumeChosen = createAction<number>('settings/volumeChosen')
+export const muteToggled = createAction('settings/muteToggled')
