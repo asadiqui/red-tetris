@@ -1,7 +1,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useSelector } from 'react-redux'
 import { useNavigate } from 'react-router'
-import { Logo, Wordmark } from '../components/Brand'
+import { Wordmark } from '../components/Brand'
 import { CubeStack } from '../components/Cube'
 import { CyberFrame } from '../components/CyberFrame'
 import type { Cell } from '../components/floatingPieces'
@@ -140,8 +140,7 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
 
   return (
     <section className="flex w-full max-w-4xl flex-col items-center gap-8 py-6">
-      <div aria-hidden="true" className="flex flex-col items-center gap-4">
-        <Logo />
+      <div aria-hidden="true">
         <Wordmark />
       </div>
 
