@@ -1,19 +1,3 @@
-import logoUrl from '../assets/red-tetris-logo.png'
-
-// Decorative: the landing hero that shows it is aria-hidden.
-export function Logo() {
-  return (
-    <img
-      src={logoUrl}
-      alt=""
-      aria-hidden="true"
-      draggable={false}
-      data-testid="logo-image"
-      className="block h-28 w-28 select-none sm:h-36 sm:w-36"
-    />
-  )
-}
-
 export function Wordmark() {
   return (
     <span
