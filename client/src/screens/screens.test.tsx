@@ -304,6 +304,13 @@ describe('GameOverScreen', () => {
       'Bob wins',
       'Last player standing.',
     ],
+    [
+      'the highest score wins',
+      { playerId: 'bob', playerName: 'Bob' },
+      'highest_score',
+      'Bob wins',
+      'Highest score.',
+    ],
     ['nobody is left', null, 'no_active_players', 'No winner', 'Every player topped out.'],
     ['a solo top-out', null, 'solo_top_out', 'No winner', 'The solo round ended with a top-out.'],
   ] as const)('reports %s', (_label, winner, reason, winnerLine, reasonLine) => {
