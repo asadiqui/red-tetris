@@ -31,12 +31,10 @@ const createButton = () => screen.getByRole('button', { name: 'Create game' })
 const joinButton = () => screen.getByRole('button', { name: 'Join game' })
 
 describe('LandingScreen', () => {
-  it('shows the logo image above the wordmark', () => {
-    renderLanding()
-    expect(screen.getByTestId('logo-image')).toHaveAttribute(
-      'src',
-      expect.stringMatching(/red-tetris-logo.*\.png$/),
-    )
+  it('shows the name as text, with no images', () => {
+    const { container } = renderLanding()
+    expect(screen.getByText('Tetris')).toBeInTheDocument()
+    expect(container.querySelector('img')).toBeNull()
   })
 
   it('opens with an empty name, no errors and both actions disabled', () => {
