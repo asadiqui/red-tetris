@@ -265,6 +265,17 @@ describe('PlayingScreen', () => {
     expect(screen.getByTestId('board').querySelectorAll('[data-cell="T"]')).toHaveLength(4)
   })
 
+  it('shows the trail of a hard drop while the next piece is already falling', async () => {
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
+      play: { roundId: 'local-1' },
+    })
+    await act(async () => {})
+    await userEvent.keyboard(' ')
+    expect(screen.getAllByTestId('drop-trail')).toHaveLength(3)
+    expect(store.getState().play.piece).not.toBeNull()
+  })
+
   it('tells an eliminated player to wait for the round to end', () => {
     renderWithStore(<PlayingScreen pieceSource={source()} />, {
       session: { phase: 'running', roundId: 'r1', playerId: 'me', players: [me(), bob()] },

@@ -23,17 +23,18 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 
 ### `play`: this player's board
 
-| Field                        | Meaning                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------- |
-| `roundId`                    | the round this board belongs to                                                  |
-| `board`, `piece`, `grounded` | the 10×20 board, the falling piece (or `null`) and the lock flag from the engine |
-| `buffer`                     | received pieces not yet played, in index order                                   |
-| `nextRequestIndex`           | the first index not received yet: the next `fromIndex` for `piece:request`       |
-| `pendingPenalty`             | penalty rows waiting for the next spawn                                          |
-| `spectrumSequence`           | the last spectrum sequence published this round; 0 before the first              |
-| `lastCleared`                | lines cleared by the most recent lock; 0 again after the next spawn              |
-| `toppedOut`                  | set once when this player tops out                                               |
-| `roundOver`                  | set by `game:over` for this round                                                |
+| Field                        | Meaning                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `roundId`                    | the round this board belongs to                                                                        |
+| `board`, `piece`, `grounded` | the 10×20 board, the falling piece (or `null`) and the lock flag from the engine                       |
+| `buffer`                     | received pieces not yet played, in index order                                                         |
+| `nextRequestIndex`           | the first index not received yet: the next `fromIndex` for `piece:request`                             |
+| `pendingPenalty`             | penalty rows waiting for the next spawn                                                                |
+| `spectrumSequence`           | the last spectrum sequence published this round; 0 before the first                                    |
+| `lastCleared`                | lines cleared by the most recent lock; 0 again after the next spawn                                    |
+| `lastHardDrop`               | the latest hard drop of the round: its `count` and `trail`, for the animation; `null` before the first |
+| `toppedOut`                  | set once when this player tops out                                                                     |
+| `roundOver`                  | set by `game:over` for this round                                                                      |
 
 ### `settings`: display preferences
 

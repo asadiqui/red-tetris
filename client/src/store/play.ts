@@ -9,6 +9,7 @@ import {
   tick,
   tryMove,
   tryRotate,
+  type TrailColumn,
 } from '../engine/piece'
 import type { ActivePiece, BoardGrid } from '../engine/types'
 import {
@@ -26,6 +27,11 @@ import {
   ticked,
 } from './actions'
 
+export type HardDrop = {
+  readonly count: number
+  readonly trail: readonly TrailColumn[]
+}
+
 export type PlayState = {
   readonly roundId: string | null
   readonly board: BoardGrid
@@ -36,6 +42,7 @@ export type PlayState = {
   readonly pendingPenalty: number
   readonly spectrumSequence: number
   readonly lastCleared: number
+  readonly lastHardDrop: HardDrop | null
   readonly toppedOut: boolean
   readonly roundOver: boolean
 }
@@ -50,6 +57,7 @@ export const initialPlayState: PlayState = {
   pendingPenalty: 0,
   spectrumSequence: 0,
   lastCleared: 0,
+  lastHardDrop: null,
   toppedOut: false,
   roundOver: false,
 }
@@ -142,7 +150,10 @@ export const playReducer = (
   }
   if (hardDropped.match(action)) {
     const result = hardDrop(state.board, state.piece)
-    return locked(state, result.board, result.cleared)
+    return {
+      ...locked(state, result.board, result.cleared),
+      lastHardDrop: { count: (state.lastHardDrop?.count ?? 0) + 1, trail: result.trail },
+    }
   }
   return state
 }
