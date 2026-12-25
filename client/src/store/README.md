@@ -35,6 +35,8 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `lastHardDrop`               | the latest hard drop of the round: its `count` and `trail`, for the animation; `null` before the first |
 | `toppedOut`                  | set once when this player tops out                                                                     |
 | `roundOver`                  | set by `game:over` for this round                                                                      |
+| `solo`                       | the round started with one player                                                                      |
+| `paused`                     | a solo round is paused; false again on game over or a new round                                        |
 
 ### `settings`: display preferences
 
@@ -64,6 +66,7 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `movedLeft()`, `movedRight()`, `rotated()`            | play: move or rotate if free, updating `grounded`                                                                                                                                                                                                                       |
 | `ticked()`                                            | play: one gravity step, also used for soft drop; may lock and clear lines                                                                                                                                                                                               |
 | `hardDropped()`                                       | play: drop and lock at once                                                                                                                                                                                                                                             |
+| `pauseToggled()`                                      | play: pauses or resumes a running solo round, and does nothing in any other. While paused, moves, ticks, drops and spawns do nothing; received pieces are still buffered.                                                                                               |
 | `penaltyReceived(PenaltyReceivedPayload)`             | play: adds to the queue, except for another round, after a local top-out or after game over                                                                                                                                                                             |
 | `spectrumPublished()`                                 | play: increments `spectrumSequence`                                                                                                                                                                                                                                     |
 | `paletteChosen(palette)`                              | settings: switches the palette; ignores unknown values. No other action changes it, so it survives rooms, rounds and lost connections.                                                                                                                                  |
@@ -74,4 +77,4 @@ Every notification for one round (`spectrumUpdated`, `playerEliminated`, `scoreU
 
 ## Selectors
 
-`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece. `selectSelf` is this player's entry (or `null`), `selectIsHost` its host flag (false before joining), `selectOpponents` every other member in join order, and `selectNextPieceType` the first buffered piece's type (or `null`).
+`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over; `selectIsPlaying` is false during a pause. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece. `selectSelf` is this player's entry (or `null`), `selectIsHost` its host flag (false before joining), `selectOpponents` every other member in join order, and `selectNextPieceType` the first buffered piece's type (or `null`).

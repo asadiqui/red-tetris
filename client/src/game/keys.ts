@@ -1,5 +1,5 @@
 import type { UnknownAction } from '@reduxjs/toolkit'
-import { hardDropped, movedLeft, movedRight, rotated, ticked } from '../store/actions'
+import { hardDropped, movedLeft, movedRight, pauseToggled, rotated, ticked } from '../store/actions'
 
 export type KeyBinding = {
   readonly action: () => UnknownAction
@@ -12,6 +12,8 @@ const KEY_BINDINGS: ReadonlyMap<string, KeyBinding> = new Map([
   ['ArrowDown', { action: ticked, repeats: true }],
   ['ArrowUp', { action: rotated, repeats: false }],
   [' ', { action: hardDropped, repeats: false }],
+  ['p', { action: pauseToggled, repeats: false }],
+  ['P', { action: pauseToggled, repeats: false }],
 ])
 
 export const bindingForKey = (key: string): KeyBinding | null => KEY_BINDINGS.get(key) ?? null

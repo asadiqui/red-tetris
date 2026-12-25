@@ -8,7 +8,8 @@ import type { RootState } from './store'
 export const isRoundActive = (play: PlayState): boolean =>
   play.roundId !== null && !play.toppedOut && !play.roundOver
 
-export const selectIsPlaying = (state: RootState): boolean => isRoundActive(state.play)
+export const selectIsPlaying = (state: RootState): boolean =>
+  isRoundActive(state.play) && !state.play.paused
 
 export const selectVisibleBoard = createSelector(
   [(state: RootState) => state.play.board, (state: RootState) => state.play.piece],

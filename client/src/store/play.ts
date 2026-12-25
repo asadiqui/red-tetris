@@ -18,6 +18,7 @@ import {
   joinSucceeded,
   movedLeft,
   movedRight,
+  pauseToggled,
   penaltyReceived,
   piecesReceived,
   rotated,
@@ -45,6 +46,8 @@ export type PlayState = {
   readonly lastHardDrop: HardDrop | null
   readonly toppedOut: boolean
   readonly roundOver: boolean
+  readonly solo: boolean
+  readonly paused: boolean
 }
 
 export const initialPlayState: PlayState = {
@@ -60,10 +63,15 @@ export const initialPlayState: PlayState = {
   lastHardDrop: null,
   toppedOut: false,
   roundOver: false,
+  solo: false,
+  paused: false,
 }
 
 const canControl = (state: PlayState): state is PlayState & { piece: ActivePiece } =>
-  state.piece !== null && !state.toppedOut && !state.roundOver
+  state.piece !== null && !state.toppedOut && !state.roundOver && !state.paused
+
+export const canPause = (state: PlayState): boolean =>
+  state.solo && state.roundId !== null && !state.toppedOut && !state.roundOver
 
 const receivePieces = (state: PlayState, pieces: readonly PieceDescriptor[]): PlayState => {
   const fresh = pieces
@@ -82,9 +90,8 @@ const receivePieces = (state: PlayState, pieces: readonly PieceDescriptor[]): Pl
 }
 
 const spawn = (state: PlayState): PlayState => {
-  if (state.piece !== null || state.toppedOut || state.roundOver || state.buffer.length === 0) {
-    return state
-  }
+  const blocked = state.toppedOut || state.roundOver || state.paused
+  if (state.piece !== null || blocked || state.buffer.length === 0) return state
   const [next, ...rest] = state.buffer
   const { board, overflow } = addPenaltyRows(state.board, state.pendingPenalty)
   const piece = spawnPiece(next)
@@ -121,10 +128,16 @@ export const playReducer = (
   // A new room: nothing from an earlier room's board carries over.
   if (joinSucceeded.match(action)) return { ...initialPlayState, board: createBoard() }
   if (roundStarted.match(action)) {
-    return { ...initialPlayState, roundId: action.payload.roundId, board: createBoard() }
+    const { roundId, players } = action.payload
+    return { ...initialPlayState, roundId, board: createBoard(), solo: players.length === 1 }
   }
   if (gameOver.match(action)) {
-    return action.payload.roundId === state.roundId ? { ...state, roundOver: true } : state
+    return action.payload.roundId === state.roundId
+      ? { ...state, roundOver: true, paused: false }
+      : state
+  }
+  if (pauseToggled.match(action)) {
+    return canPause(state) ? { ...state, paused: !state.paused } : state
   }
   if (piecesReceived.match(action)) return receivePieces(state, action.payload.pieces)
   if (spawnNext.match(action)) return spawn(state)

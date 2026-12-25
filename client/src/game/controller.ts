@@ -1,5 +1,5 @@
 import type { UnknownAction } from '@reduxjs/toolkit'
-import { piecesReceived, spawnNext, ticked } from '../store/actions'
+import { pauseToggled, piecesReceived, spawnNext, ticked } from '../store/actions'
 import { isRoundActive } from '../store/selectors'
 import type { RootState } from '../store/store'
 import { PIECE_BATCH_SIZE, REFILL_THRESHOLD } from './constants'
@@ -67,7 +67,7 @@ export const createGameController = (
   }
 
   const step = () => {
-    if (!active()) return
+    if (!active() || play().paused) return
     if (play().piece === null) {
       store.dispatch(spawnNext())
     } else {
@@ -80,6 +80,7 @@ export const createGameController = (
   const handleKey = (key: string, repeat: boolean): boolean => {
     const binding = bindingForKey(key)
     if (binding === null || !active()) return false
+    if (play().paused && binding.action !== pauseToggled) return false
     if (repeat && !binding.repeats) return true
     store.dispatch(binding.action())
     spawnIfIdle()

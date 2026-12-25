@@ -8,6 +8,7 @@ import { HowToPlay } from './HowToPlay'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { LeaveButton } from './LeaveButton'
 import { MuteButton } from './MuteButton'
+import { PauseButton } from './PauseButton'
 import { SettingsPanel } from './SettingsPanel'
 
 type GameHeaderProps = {
@@ -114,6 +115,7 @@ export function GameHeader({ room }: GameHeaderProps) {
               <span aria-hidden="true">?</span>
             </button>
           )}
+          {inRound && <PauseButton />}
           <MuteButton />
           {room !== null && <LeaveButton forfeits={inRound && !toppedOut} />}
         </div>

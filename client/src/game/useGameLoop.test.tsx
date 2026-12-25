@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PieceType } from '../engine/types'
-import { gameOver, roundStarted } from '../store/actions'
+import { gameOver, pauseToggled, roundStarted } from '../store/actions'
 import { initialPlayState } from '../store/play'
 import { initialSessionState } from '../store/session'
 import { initialSettingsState } from '../store/settings'
@@ -275,6 +275,130 @@ describe('useGameLoop: keys', () => {
     expect(play().piece?.rotation).toBe(0)
     expect(press(' ', true)).toBe(false)
     expect(boardToRows(play().board)).toEqual([])
+  })
+})
+
+describe('useGameLoop: pausing', () => {
+  const startSolo = async (options: Options = {}) => {
+    const loop = setup(options)
+    act(() => {
+      loop.store.dispatch(
+        roundStarted({ roundId: 'r1', players: [{ playerId: 'me', playerName: 'Alice' }] }),
+      )
+    })
+    await flush()
+    return loop
+  }
+
+  it.each(['p', 'P'])('stops falling on %s and goes on with a second press', async (key) => {
+    const { play } = await startSolo()
+    await ticks(2)
+    expect(press(key)).toBe(false)
+    await ticks(10)
+    expect(play().piece?.y).toBe(2)
+    expect(vi.getTimerCount()).toBe(0)
+    press(key)
+    await ticks(1)
+    expect(play().piece?.y).toBe(3)
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('finishes the interrupted tick, so pausing cannot hold a piece in the air', async () => {
+    const { play } = await startSolo()
+    await flush(400)
+    press('p')
+    await flush(5000)
+    press('p')
+    await flush(99)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+    await flush(499)
+    expect(play().piece?.y).toBe(1)
+    await flush(1)
+    expect(play().piece?.y).toBe(2)
+  })
+
+  it('adds up the play time between several pauses', async () => {
+    const { play } = await startSolo()
+    for (let pause = 0; pause < 5; pause += 1) {
+      await flush(100)
+      press('p')
+      await flush(1000)
+      press('p')
+    }
+    await flush(0)
+    expect(play().piece?.y).toBe(1)
+  })
+
+  it('starts the next round with a full tick', async () => {
+    const { store, play } = await startSolo()
+    await flush(400)
+    press('p')
+    await startRound(store, 'r2')
+    await flush(TICK_INTERVAL_MS - 1)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+  })
+
+  it('ignores the other game keys while paused, without preventing default', async () => {
+    const { play } = await startSolo()
+    press('p')
+    const before = play()
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' ']) {
+      expect(press(key)).toBe(true)
+    }
+    expect(play()).toBe(before)
+  })
+
+  it('does not flicker while P is held', async () => {
+    const { play } = await startSolo()
+    press('p')
+    press('p', true)
+    expect(play().paused).toBe(true)
+  })
+
+  it.each(['ctrlKey', 'metaKey'])('leaves the print shortcut (%s) to the browser', async (key) => {
+    const { play } = await startSolo()
+    expect(fireEvent.keyDown(window, { key: 'p', [key]: true })).toBe(true)
+    expect(play().paused).toBe(false)
+  })
+
+  it('does not pause a round with other players', async () => {
+    const { store, play } = setup()
+    act(() => {
+      store.dispatch(
+        roundStarted({
+          roundId: 'r1',
+          players: [
+            { playerId: 'me', playerName: 'Alice' },
+            { playerId: 'bob', playerName: 'Bob' },
+          ],
+        }),
+      )
+    })
+    await flush()
+    press('p')
+    await ticks(1)
+    expect(play().piece?.y).toBe(1)
+  })
+
+  it('keeps a reply that arrives during a pause and asks for nothing twice', async () => {
+    const reply = deferred<PieceRequestData>()
+    const { store, play, pieceSource } = await startSolo({ source: () => reply.promise })
+    act(() => {
+      store.dispatch(pauseToggled())
+    })
+    await act(async () => {
+      reply.resolve(
+        await createLocalPieceSource(alwaysPick('O'))({ roundId: 'r1', fromIndex: 0, count: 8 }),
+      )
+    })
+    expect(play().piece).toBeNull()
+    press('p')
+    expect(play().piece?.type).toBe('O')
+    expect(pieceSource).toHaveBeenCalledOnce()
   })
 })
 
