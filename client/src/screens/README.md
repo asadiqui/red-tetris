@@ -18,7 +18,7 @@
 
 The three panels are modal dialogs and share `useModalKeys` (`src/components/useModalKeys.ts`): focus moves in on open, Tab stays inside, Escape closes, and focus returns to the opener.
 
-Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right and out again before it is removed; with reduced motion, or when a round starts, it goes at once. It loads the server's top 50 each time it opens and on Refresh, shows 10, and Show more reveals 10 more at a time. A failed load shows an error and "Try again", and keeps any scores already shown. Names are not accounts, so no row is marked as yours.
+Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right and out again before it is removed; with reduced motion, or when a round starts, it goes at once. It has one tab per mode in `MODES` (`ModeTabs`; Left, Right, Home and End switch too) and opens on the room's mode, or on Classic outside a room. A tab loads its top 50 when first opened and on Refresh, and keeps them until the panel closes; leaving a tab cancels its load, which starts again on return. A spinner shows while scores load; it stays still with reduced motion. Each tab shows 10 scores, and Show more reveals 10 more at a time. A failed load shows an error and "Try again" on that tab, and keeps any scores already shown. Names are not accounts, so no row is marked as yours.
 
 Pause (`PauseButton`) is shown only while a solo round is running; the P key does the same. `PlayingScreen` hides the board while paused, so a pause gives no time to plan. The server is not told, because it has no clock for a round.
 
@@ -73,7 +73,7 @@ Start, Restart and the mode selector call the connection's `RoomCommands`, and `
 - `Board`: 200 square cells in a CSS Grid inside a `CyberFrame`; the falling piece is merged onto a copy by `selectVisibleBoard`. Its width shrinks with the window height so all 20 rows fit, and from `md` with the window width so the side panels fit. Piece and penalty cells use the bevelled `.cell-block` style from `index.css`. A hard drop shows a 150 ms trail and a small bump of the frame, in CSS only: the piece has already locked, and reduced motion turns both off.
 - `CyberFrame`: a panel with cut corners and a glowing red edge (`.cyber-frame` in `index.css`); `size="small"` cuts smaller corners. Used by the landing card, the board and the side panels.
 - `NextPiece`: the first buffered piece in its spawn rotation, in a 4×4 grid whose empty cells are transparent; empty while nothing is buffered.
-- `ModeSelector`: the host's radio cards, Classic and Fast (`increased_gravity`), showing the mode the server confirmed; `compact` leaves out the descriptions. `FastTag` marks a Fast round, also in the leaderboard. Names are in `modeText.ts`.
+- `ModeSelector`: the host's radio cards, Classic and Fast (`increased_gravity`), showing the mode the server confirmed; `compact` leaves out the descriptions. `FastTag` marks a Fast round on the playing screen. Names are in `modeText.ts`.
 - `CopyButton`: copies text; says Copied or Copy failed (no clipboard API on plain http, or a refused write) for 1.5 s and announces it in a polite live region.
 - `HowToPlay`: modal with controls (`controls.ts`, each checked against `game/keys.ts`), rules and invites. Escape, the backdrop or Close closes it; focus returns to the opener.
 - `AnimatedBackground`: decorative CSS 3D scene; still when the player prefers reduced motion.
