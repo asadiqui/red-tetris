@@ -19,7 +19,7 @@ export const useGameLoop = (source: PieceSource, onError: (error: unknown) => vo
   const playing = useSelector(selectIsPlaying)
   const roundId = useSelector((state: RootState) => state.play.roundId)
   const tickInterval = useSelector((state: RootState) =>
-    tickIntervalFor(state.session.mode, state.play.lines),
+    tickIntervalFor(state.session.mode, state.play.acceptedLines),
   )
   const currentController = useRef<GameController | null>(null)
   const interrupted = useRef<{ roundId: string | null; msToNextTick: number } | null>(null)

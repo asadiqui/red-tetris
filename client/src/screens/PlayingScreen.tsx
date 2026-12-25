@@ -31,7 +31,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
   const opponents = useSelector(selectOpponents)
   const ownScore = useSelector(selectOwnScore)
   const hardDrop = useSelector((state: RootState) => state.play.lastHardDrop)
-  const lines = useSelector((state: RootState) => state.play.lines)
+  const lines = useSelector((state: RootState) => state.play.acceptedLines)
   const paused = useSelector((state: RootState) => state.play.paused)
   const mode = useSelector((state: RootState) => state.session.mode)
   useGameLoop(pieceSource)

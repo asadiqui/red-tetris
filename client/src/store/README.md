@@ -23,21 +23,21 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 
 ### `play`: this player's board
 
-| Field                        | Meaning                                                                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `roundId`                    | the round this board belongs to                                                                        |
-| `board`, `piece`, `grounded` | the 10×20 board, the falling piece (or `null`) and the lock flag from the engine                       |
-| `buffer`                     | received pieces not yet played, in index order                                                         |
-| `nextRequestIndex`           | the first index not received yet: the next `fromIndex` for `piece:request`                             |
-| `pendingPenalty`             | penalty rows waiting for the next spawn                                                                |
-| `spectrumSequence`           | the last spectrum sequence published this round; 0 before the first                                    |
-| `lastCleared`                | lines cleared by the most recent lock; 0 again after the next spawn                                    |
-| `lines`                      | lines cleared this round, counted as they lock; Score Rush levels come from it                         |
-| `lastHardDrop`               | the latest hard drop of the round: its `count` and `trail`, for the animation; `null` before the first |
-| `toppedOut`                  | set once when this player tops out                                                                     |
-| `roundOver`                  | set by `game:over` for this round                                                                      |
-| `solo`                       | the round started with one player                                                                      |
-| `paused`                     | a solo round is paused; false again on game over or a new round                                        |
+| Field                        | Meaning                                                                                                           |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `roundId`                    | the round this board belongs to                                                                                   |
+| `board`, `piece`, `grounded` | the 10×20 board, the falling piece (or `null`) and the lock flag from the engine                                  |
+| `buffer`                     | received pieces not yet played, in index order                                                                    |
+| `nextRequestIndex`           | the first index not received yet: the next `fromIndex` for `piece:request`                                        |
+| `pendingPenalty`             | penalty rows waiting for the next spawn                                                                           |
+| `spectrumSequence`           | the last spectrum sequence published this round; 0 before the first                                               |
+| `lastCleared`                | lines cleared by the most recent lock; 0 again after the next spawn                                               |
+| `acceptedLines`              | lines of this round's clears that the server accepted; Score Rush levels come from it, so they match the server's |
+| `lastHardDrop`               | the latest hard drop of the round: its `count` and `trail`, for the animation; `null` before the first            |
+| `toppedOut`                  | set once when this player tops out                                                                                |
+| `roundOver`                  | set by `game:over` for this round                                                                                 |
+| `solo`                       | the round started with one player                                                                                 |
+| `paused`                     | a solo round is paused; false again on game over or a new round                                                   |
 
 ### `settings`: display preferences
 
@@ -68,6 +68,7 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `ticked()`                                            | play: one gravity step, also used for soft drop; may lock and clear lines                                                                                                                                                                                               |
 | `hardDropped()`                                       | play: drop and lock at once                                                                                                                                                                                                                                             |
 | `pauseToggled()`                                      | play: pauses or resumes a running solo round, and does nothing in any other. While paused, moves, ticks, drops and spawns do nothing; received pieces are still buffered.                                                                                               |
+| `clearAccepted({ roundId, count })`                   | play: adds a clear to `acceptedLines` once the server acknowledges it; a refused clear or one of another round never counts                                                                                                                                             |
 | `penaltyReceived(PenaltyReceivedPayload)`             | play: adds to the queue, except for another round, after a local top-out or after game over                                                                                                                                                                             |
 | `spectrumPublished()`                                 | play: increments `spectrumSequence`                                                                                                                                                                                                                                     |
 | `paletteChosen(palette)`                              | settings: switches the palette; ignores unknown values. No other action changes it, so it survives rooms, rounds and lost connections.                                                                                                                                  |

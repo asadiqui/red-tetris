@@ -546,7 +546,7 @@ describe('room mode', () => {
         players: asHost,
         mode: 'score_rush',
       },
-      play: { roundId: 'r1', lines: 34 },
+      play: { roundId: 'r1', acceptedLines: 34 },
     })
     expect(screen.getByText('Score Rush')).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Your level' })).toHaveTextContent(

@@ -53,7 +53,8 @@ export const soundsFor = (before: RootState, after: RootState): SoundName[] => {
   const sounds: SoundName[] = []
   const piece = pieceSound(before.play, after.play)
   if (piece !== null) sounds.push(piece)
-  if (mode === 'score_rush' && levelAt(after.play.lines) > levelAt(before.play.lines)) {
+  const reachedLevel = levelAt(after.play.acceptedLines) > levelAt(before.play.acceptedLines)
+  if (mode === 'score_rush' && reachedLevel) {
     sounds.push('levelUp')
   }
   if (after.play.pendingPenalty > before.play.pendingPenalty) sounds.push('penalty')

@@ -49,6 +49,9 @@ export const movedRight = createAction('play/movedRight')
 export const rotated = createAction('play/rotated')
 export const ticked = createAction('play/ticked')
 export const hardDropped = createAction('play/hardDropped')
+export const clearAccepted = createAction<{ readonly roundId: string; readonly count: number }>(
+  'play/clearAccepted',
+)
 export const pauseToggled = createAction('play/pauseToggled')
 export const penaltyReceived = createAction<PenaltyReceivedPayload>('play/penaltyReceived')
 export const spectrumPublished = createAction('play/spectrumPublished')
