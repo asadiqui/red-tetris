@@ -1,4 +1,4 @@
-import type { BonusMode, LineClearCount } from '@red-tetris/shared'
+import { LINES_PER_LEVEL, type BonusMode, type LineClearCount } from '@red-tetris/shared'
 
 const BASE_AWARDS: Readonly<Record<LineClearCount, number>> = {
   1: 40,
@@ -13,6 +13,6 @@ export const scoreAwardForClear = (
   linesCleared: number,
   mode: BonusMode,
 ): number => {
-  const level = mode === 'score_rush' ? Math.floor(linesCleared / 10) : 0
+  const level = mode === 'score_rush' ? Math.floor(linesCleared / LINES_PER_LEVEL) : 0
   return BASE_AWARDS[count] * (level + 1)
 }

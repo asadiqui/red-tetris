@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { access, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, parse } from 'node:path'
 import type { BonusMode } from '@red-tetris/shared'
 
 export interface CompletedRoundScore {
@@ -13,7 +13,7 @@ export interface CompletedRoundScore {
 }
 
 interface ScoreFile {
-  version: 1
+  version: 2
   entries: CompletedRoundScore[]
 }
 
@@ -26,17 +26,25 @@ export interface ScoreStore {
   flush(): Promise<void>
 }
 
-const keyFor = ({ roundId, playerId }: Pick<CompletedRoundScore, 'roundId' | 'playerId'>) => `${roundId}\u0000${playerId}`
+const keyFor = ({ roundId, playerId }: Pick<CompletedRoundScore, 'roundId' | 'playerId'>) =>
+  `${roundId}\u0000${playerId}`
 
 function validateEntry(value: unknown): value is CompletedRoundScore {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const entry = value as Record<string, unknown>
-  return typeof entry.roundId === 'string' && entry.roundId.length > 0
-    && typeof entry.playerId === 'string' && entry.playerId.length > 0
-    && typeof entry.playerName === 'string' && entry.playerName.length > 0
-    && Number.isSafeInteger(entry.score) && (entry.score as number) >= 0
-    && typeof entry.completedAt === 'string' && !Number.isNaN(Date.parse(entry.completedAt))
-    && (entry.mode === 'classic' || entry.mode === 'increased_gravity')
+  return (
+    typeof entry.roundId === 'string' &&
+    entry.roundId.length > 0 &&
+    typeof entry.playerId === 'string' &&
+    entry.playerId.length > 0 &&
+    typeof entry.playerName === 'string' &&
+    entry.playerName.length > 0 &&
+    Number.isSafeInteger(entry.score) &&
+    (entry.score as number) >= 0 &&
+    typeof entry.completedAt === 'string' &&
+    !Number.isNaN(Date.parse(entry.completedAt)) &&
+    (entry.mode === 'classic' || entry.mode === 'increased_gravity' || entry.mode === 'score_rush')
+  )
 }
 
 function validateEntries(entries: readonly CompletedRoundScore[]): void {
@@ -56,12 +64,20 @@ export function compareLeaderboardScores(a: CompletedRoundScore, b: CompletedRou
 }
 
 function retainTopScores(entries: Map<string, CompletedRoundScore>): void {
-  const retainedKeys = new Set(
-    [...entries.entries()]
+  const byMode = new Map<BonusMode, Array<[string, CompletedRoundScore]>>()
+  for (const [key, entry] of entries) {
+    const modeEntries = byMode.get(entry.mode) ?? []
+    modeEntries.push([key, entry])
+    byMode.set(entry.mode, modeEntries)
+  }
+  const retainedKeys = new Set<string>()
+  for (const modeEntries of byMode.values()) {
+    for (const [key] of modeEntries
       .sort(([, a], [, b]) => compareLeaderboardScores(a, b))
-      .slice(0, MAX_RETAINED_SCORE_RECORDS)
-      .map(([key]) => key),
-  )
+      .slice(0, MAX_RETAINED_SCORE_RECORDS)) {
+      retainedKeys.add(key)
+    }
+  }
   for (const key of entries.keys()) {
     if (!retainedKeys.has(key)) entries.delete(key)
   }
@@ -92,6 +108,7 @@ export class JsonScoreStore implements ScoreStore {
   readonly filePath: string
   #entries = new Map<string, CompletedRoundScore>()
   #loaded = false
+  #persistenceDisabled = false
   #writeQueue: Promise<void> = Promise.resolve()
 
   constructor(filePath: string) {
@@ -136,7 +153,7 @@ export class JsonScoreStore implements ScoreStore {
       if (!this.#entries.has(key)) this.#entries.set(key, { ...entry })
     }
     retainTopScores(this.#entries)
-    await this.#writeFile()
+    if (!this.#persistenceDisabled) await this.#writeFile()
   }
 
   async #load(): Promise<void> {
@@ -157,7 +174,22 @@ export class JsonScoreStore implements ScoreStore {
       throw new Error('Score file has an invalid shape')
     }
     const data = parsed as Record<string, unknown>
-    if (data.version !== 1 || !Array.isArray(data.entries) || !data.entries.every(validateEntry)) {
+    if (data.version === 1) {
+      try {
+        await rename(this.filePath, await this.#nextArchivePath())
+      } catch (error) {
+        this.#loaded = true
+        this.#persistenceDisabled = true
+        console.error(
+          'Unable to archive the previous score file; using in-memory scores only.',
+          error,
+        )
+        return
+      }
+      this.#loaded = true
+      return
+    }
+    if (data.version !== 2 || !Array.isArray(data.entries) || !data.entries.every(validateEntry)) {
       throw new Error('Score file has an unsupported or invalid format')
     }
     for (const entry of data.entries) {
@@ -179,13 +211,40 @@ export class JsonScoreStore implements ScoreStore {
   async #writeFile(): Promise<void> {
     const directory = dirname(this.filePath)
     await mkdir(directory, { recursive: true })
-    const temporaryPath = join(directory, `.${basename(this.filePath)}.${process.pid}.${randomUUID()}.tmp`)
-    const body: ScoreFile = { version: 1, entries: [...this.#entries.values()] }
+    const temporaryPath = join(
+      directory,
+      `.${basename(this.filePath)}.${process.pid}.${randomUUID()}.tmp`,
+    )
+    const body: ScoreFile = {
+      version: 2,
+      entries: [...this.#entries.values()],
+    }
     try {
-      await writeFile(temporaryPath, `${JSON.stringify(body, null, 2)}\n`, { encoding: 'utf8', flag: 'wx', mode: 0o600 })
+      await writeFile(temporaryPath, `${JSON.stringify(body, null, 2)}\n`, {
+        encoding: 'utf8',
+        flag: 'wx',
+        mode: 0o600,
+      })
       await rename(temporaryPath, this.filePath)
     } finally {
       await unlink(temporaryPath).catch(() => undefined)
+    }
+  }
+
+  async #nextArchivePath(): Promise<string> {
+    const { dir, name, ext } = parse(this.filePath)
+    const first = join(dir, `${name}.v1${ext}`)
+    let candidate = first
+    let suffix = 1
+    while (true) {
+      try {
+        await access(candidate)
+        candidate = join(dir, `${name}.v1.${suffix}${ext}`)
+        suffix += 1
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return candidate
+        throw error
+      }
     }
   }
 }
