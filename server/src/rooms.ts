@@ -20,6 +20,7 @@ import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
 import type { CompletedRoundScore, ScoreStore } from './bonus/score-store.js'
+import { scoreAwardForClear } from './bonus/scoring.js'
 
 export type RuntimeClientEvents = BonusClientToServerEvents
 export type RuntimeServerEvents = BonusServerToClientEvents
@@ -27,7 +28,7 @@ type ServerSocket = Socket<RuntimeClientEvents, RuntimeServerEvents>
 type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 type AcceptedLineClear = { result: BonusLinesClearedData }
-type PlayerRoundScore = { playerId: string; playerName: string; score: number }
+type PlayerRoundScore = { playerId: string; playerName: string; score: number; linesCleared: number }
 type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
 
 export type PieceTypePicker = () => PieceType
@@ -40,7 +41,6 @@ export const MAX_CACHED_COMMANDS_PER_SOCKET = 16_384
 export const MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND = 4096
 const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 const roundScores = new WeakMap<Game, RoundScoreState>()
-const SCORE_AWARDS: Readonly<Record<1 | 2 | 3 | 4, number>> = { 1: 100, 2: 300, 3: 500, 4: 800 }
 
 function randomPieceType(): PieceType {
   return PIECE_TYPES[randomInt(PIECE_TYPES.length)]
@@ -376,10 +376,11 @@ export function registerRoomHandlers(
 
         const count = payload.count as LineClearCount
         const penaltyCount = Math.max(0, count - 1)
-        const scoreAwarded = SCORE_AWARDS[count]
         const playerScore = scoreState.players.get(player.playerId)
         if (!playerScore) throw new DomainError('BAD_REQUEST', 'Player was not part of this round')
+        const scoreAwarded = scoreAwardForClear(count, playerScore.linesCleared, scoreState.mode)
         playerScore.score += scoreAwarded
+        playerScore.linesCleared += count
         const result = { penaltyCount, scoreAwarded, totalScore: playerScore.score }
         playerEvents.set(payload.eventId, { result })
         scoreState.events.set(player.playerId, playerEvents)
@@ -472,6 +473,7 @@ function beginScoreRound(game: Game): void {
       playerId: player.playerId,
       playerName: player.playerName,
       score: 0,
+      linesCleared: 0,
     }])),
     events: new Map(),
     persisted: false,

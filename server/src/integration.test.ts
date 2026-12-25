@@ -301,7 +301,7 @@ describe("frozen protocol integration fixtures", () => {
         redRound.roundId,
         1,
       ),
-    ).toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } });
+    ).toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } });
     expect(await noPenaltyOnOneLine.wait()).toBe(false);
     const penaltyForCharlie = listen(charlie, "penalty:received");
     const blueSawPenalty = watchEvent(dana, "penalty:received");
@@ -313,7 +313,7 @@ describe("frozen protocol integration fixtures", () => {
         redRound.roundId,
         2,
       ),
-    ).toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 } });
+    ).toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 140 } });
     expect(await penaltyForCharlie).toEqual({
       roundId: redRound.roundId,
       fromPlayerId: bobData.player.playerId,

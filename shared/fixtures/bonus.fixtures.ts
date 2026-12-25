@@ -1,6 +1,6 @@
 /**
- * Proposed Bonus A1 positive fixtures. These compile against the bonus event
- * maps but remain separate from mandatory protocol fixtures until joint approval.
+ * Accepted bonus contract fixtures. Bonus event maps remain separate from the
+ * mandatory event maps so the required default protocol is unchanged.
  */
 import type {
   Ack,

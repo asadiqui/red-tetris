@@ -356,13 +356,13 @@ describe('scores from the real server (bonus A2)', () => {
     await startPlaying(alice)
     await startPlaying(bob)
 
-    // A 2-line clear is worth 300; the second one brings Alice to 600.
+    // A 2-line clear is worth 100; the second one brings Alice to 200.
     await clearTwoLines(alice)
-    await vi.waitFor(() => expect(scoreSeenBy(bob, alice)).toBe(300), WAIT)
-    expect(scoreSeenBy(alice, alice)).toBe(300)
+    await vi.waitFor(() => expect(scoreSeenBy(bob, alice)).toBe(100), WAIT)
+    expect(scoreSeenBy(alice, alice)).toBe(100)
     await clearTwoLines(alice)
-    await vi.waitFor(() => expect(scoreSeenBy(bob, alice)).toBe(600), WAIT)
-    await vi.waitFor(() => expect(scoreSeenBy(alice, alice)).toBe(600), WAIT)
+    await vi.waitFor(() => expect(scoreSeenBy(bob, alice)).toBe(200), WAIT)
+    await vi.waitFor(() => expect(scoreSeenBy(alice, alice)).toBe(200), WAIT)
     expect([scoreSeenBy(alice, bob), scoreSeenBy(bob, bob)]).toEqual([0, 0])
 
     // Alice tops out, so Bob wins with fewer points; both keep the final totals.
@@ -370,7 +370,7 @@ describe('scores from the real server (bonus A2)', () => {
     await vi.waitFor(() => expect(session(bob).phase).toBe('over'), WAIT)
     await vi.waitFor(() => expect(session(alice).phase).toBe('over'), WAIT)
     expect(session(bob).winner?.playerName).toBe('Bob')
-    expect([scoreSeenBy(alice, alice), scoreSeenBy(bob, alice)]).toEqual([600, 600])
+    expect([scoreSeenBy(alice, alice), scoreSeenBy(bob, alice)]).toEqual([200, 200])
 
     alice.connection.commands.restart()
     await vi.waitFor(() => expect(session(bob).phase).toBe('running'), WAIT)
@@ -543,7 +543,7 @@ describe('leaderboard from the real server (bonus A3)', () => {
     await vi.waitFor(() => expect(session(alice).phase).toBe('over'), WAIT)
 
     await expect(leaderboardAt(url)).resolves.toEqual([
-      { playerName: 'Alice', score: 300, completedAt: expect.any(String), mode: 'classic' },
+      { playerName: 'Alice', score: 100, completedAt: expect.any(String), mode: 'classic' },
     ])
     await expect(leaderboardAt(url, 'increased_gravity')).resolves.toEqual([])
   })

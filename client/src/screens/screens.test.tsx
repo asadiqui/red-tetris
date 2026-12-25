@@ -572,7 +572,7 @@ describe('room mode', () => {
     expect(screen.queryByRole('radio')).toBeNull()
   })
 
-  it('shows the Score Rush tag and your level only in a Score Rush round', () => {
+  it('shows the Score Rush tag and level only in Score Rush', () => {
     const source = createLocalPieceSource(alwaysPick('T'))
     const { store } = renderWithStore(<PlayingScreen pieceSource={source} />, {
       session: {
