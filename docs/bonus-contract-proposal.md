@@ -1,6 +1,6 @@
 # Red Tetris Bonus Contract Decisions
 
-**Status: accepted by both teammates in PR #33 and frozen on 2026-12-22.** The wire contract is recorded in the bonus-only section of `docs/protocol.md`; this document retains the rationale and detailed fixtures. Mandatory protocol sections 1–8 remain unchanged. Implement bonus behavior only in its planned steps and keep classic defaults intact.
+**Status: the original bonus rules were accepted by both teammates in PR #33. Scoring and mode decisions were refined in PR #53 and recorded in section 9 of `docs/protocol.md`.** This document retains the earlier rationale and examples; where they differ from the protocol, the protocol wins. Mandatory protocol sections 1–8 remain unchanged.
 
 ## Sources and boundaries
 
@@ -13,11 +13,12 @@
 
 ### Score rules and trust
 
-- Award points for each accepted line-clear event: 1 line = 100, 2 = 300, 3 = 500, and 4 = 800. Do not add level, combo, survival-time, or mode multipliers in this first version.
-- The server calculates the award and running round total from the existing validated `game:linesCleared` count. The client never submits a score total. Invalid counts keep the existing `INVALID_LINE_COUNT` rejection and do not change score or emit score events.
-- An accepted `eventId` awards points once. A retry with the same request/event ID replays the existing acknowledgement and does not award again. A new event ID is a new clear.
-- Reset score to zero when a round starts or restarts. On each accepted clear, acknowledge the sender with the existing `penaltyCount` plus `scoreAwarded` and `totalScore`; emit `score:updated` to the room with `{ roundId, playerId, playerName, scoreAwarded, totalScore }` so all clients can update the scoreboard.
-- Do not score a clear rejected because the round ended, the player is inactive, the payload is invalid, or the event ID was already accepted.
+- Award line clears 40/100/300/1200 points for one/two/three/four lines. Only Score Rush multiplies the award by level + 1; the other modes always use level 0. Score each clear at the player's level before that clear. Soft-drop points are deliberately excluded, as agreed in PR #53.
+- The server calculates line-clear awards and running totals from validated `game:linesCleared` reports. The client never submits a score total.
+- The server follows the existing trust model for client-reported line clears. Scores are casual and unverified.
+- An accepted `eventId` awards points once. A retry with the same request/event ID replays the existing acknowledgement and does not award again. A new event ID is a new score event.
+- Reset score and the per-player level line count to zero when a round starts or restarts. A line-clear acknowledgement preserves `penaltyCount` and adds `scoreAwarded` and `totalScore`; each accepted clear emits `score:updated` to the room with `{ roundId, playerId, playerName, scoreAwarded, totalScore }`.
+- Rejected events (wrong room/round/phase, inactive player, malformed payload, or invalid line count) do not change score or emit score notifications.
 
 ### Identity and persistence
 
@@ -108,7 +109,7 @@ interface LeaderboardQuery {
 
 ### Example fixtures
 
-For an accepted two-line clear with `roundId: "round-7"`, event `clear-2`, and current total 100, the command remains the existing `game:linesCleared` payload:
+For an accepted two-line clear with `roundId: "round-7"`, event `clear-2`, and current total 40, the command remains the existing `game:linesCleared` payload:
 
 ```json
 { "requestId": "clear-request-2", "eventId": "clear-2", "roundId": "round-7", "count": 2 }
@@ -117,13 +118,13 @@ For an accepted two-line clear with `roundId: "round-7"`, event `clear-2`, and c
 Its proposed acknowledgement is:
 
 ```json
-{ "ok": true, "data": { "penaltyCount": 1, "scoreAwarded": 300, "totalScore": 400 } }
+{ "ok": true, "data": { "penaltyCount": 1, "scoreAwarded": 100, "totalScore": 140 } }
 ```
 
 Every room member, including the sender, receives:
 
 ```json
-{ "roundId": "round-7", "playerId": "player-2", "playerName": "Bob", "scoreAwarded": 300, "totalScore": 400 }
+{ "roundId": "round-7", "playerId": "player-2", "playerName": "Bob", "scoreAwarded": 100, "totalScore": 140 }
 ```
 
 The same accepted event ID and identical request replay the acknowledgement above and do not produce another score change. A `count: 5` payload keeps the mandatory `{ "ok": false, "error": { "code": "INVALID_LINE_COUNT", "message": "..." } }` envelope; it leaves scores unchanged and emits no score event.
@@ -151,11 +152,11 @@ The earlier equal score ranks first. Two records may have the same `playerName`;
 
 Invalid limit examples are `0`, `51`, `-1`, `abc`, `1.5`, and the empty string. `?limit=1&limit=2` is also rejected with HTTP 400 `BAD_REQUEST`; the server must not silently use the first or last value. Storage failures return HTTP 500 `INTERNAL_ERROR` with the generic message `Unable to read the leaderboard.`
 
-The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, the four score awards, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. The negative file checks unsupported/missing mode fields and incomplete score payloads. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests for later bonus steps.
+The compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, line-clear score payloads, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests.
 
 ## Agreed contract fixtures
 
-1. **Completed multiplayer round:** clear counts 1, 2, 3, and 4 award 100, 300, 500, and 800 respectively; the same events route mandatory penalties as before; each player receives the correct running score, and completed results persist.
+1. **Scoring:** at level 0, clear counts 1, 2, 3, and 4 award 40, 100, 300, and 1200 respectively. Only Score Rush multiplies awards by level + 1, using the level before the clear. Soft drops do not add points. Existing line-clear penalties are unchanged.
 2. **Invalid clear and duplicate:** malformed/out-of-range counts change no score; repeating an accepted event ID leaves the score unchanged and replays its original result.
 3. **Two separate players with the same display name:** separate `(roundId, playerId)` records are written; both show the name as an unverified label.
 4. **Leaderboard:** `GET /leaderboard.json` with an empty store returns an empty list; equal scores sort by earlier completion then stable IDs; `limit` values `0`, `51`, `-1`, `abc`, `1.5`, and empty reject; repeated `limit` values reject instead of selecting one; requested limits are bounded; storage read failure returns a typed generic server error; the one-segment route does not consume a valid game URL.
@@ -164,7 +165,7 @@ The proposed compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; r
 
 ## Decisions recorded after review
 
-- Teammate B agreed to the 100/300/500/800 point table with no multipliers and to the unverified completed-run leaderboard under the existing trust model.
+- The earlier 100/300/500/800 table was superseded by the Nintendo table in PR #53: 40/100/300/1200, multiplied by level + 1 in Score Rush only. PR #53 explicitly excludes soft-drop points.
 - Teammate B agreed to the score acknowledgement retaining `penaltyCount` and adding `scoreAwarded` and `totalScore`, with `score:updated` sent to every room member. The leaderboard order is score descending, `completedAt` ascending, `roundId` ascending, then `playerId` ascending; `limit` is 1–50, default 10.
 - Teammate B agreed to `increased_gravity` at 250 ms as the only first bonus mode, with `classic` as default.
 - Teammate B agreed to local JSON persistence with no authentication or multi-process guarantees. It survives a process restart only when the configured file remains on the same durable filesystem. It will not survive replacement by a fresh ephemeral container unless deployment mounts persistent storage at the configured path; this project does not assume such a volume exists.

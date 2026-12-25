@@ -620,7 +620,7 @@ describe('Socket.IO room membership', () => {
 
     const noOneLinePenalty = expectNoEvent(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-count-1', redRound.roundId, 'clear-one', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
     expect(await noOneLinePenalty).toBe(true)
 
     const noSenderPenalty = expectNoEvent(alice, 'penalty:received')
@@ -628,8 +628,8 @@ describe('Socket.IO room membership', () => {
     const noCrossRoomPenalty = expectNoEvent(zoe, 'penalty:received')
     for (const count of [2, 3, 4]) {
       const expectedCount = count - 1
-      const expectedScore = { 2: 300, 3: 500, 4: 800 }[count]
-      const expectedTotal = { 2: 400, 3: 900, 4: 1700 }[count]
+      const expectedScore = { 2: 100, 3: 300, 4: 1200 }[count]
+      const expectedTotal = { 2: 140, 3: 440, 4: 1640 }[count]
       const received = listen<{ roundId: string; fromPlayerId: string; count: number; indestructible: boolean }>(bob, 'penalty:received')
       expect(await reportLines(alice, `lines-count-${count}`, redRound.roundId, `clear-${count}`, count))
         .toEqual({ ok: true, data: { penaltyCount: expectedCount, scoreAwarded: expectedScore, totalScore: expectedTotal } })
@@ -650,14 +650,14 @@ describe('Socket.IO room membership', () => {
     expect(await gameOver).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
     const noDuplicatePenalty = expectNoEvent(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-duplicate-request', redRound.roundId, 'clear-2', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 140 } })
     expect(await noDuplicatePenalty).toBe(true)
 
     const nextRound = await restart(alice, 'lines-restart')
     if (!nextRound.ok) throw new Error('Expected a new round after game over')
     const newRoundPenalty = listen(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-new-round-event', nextRound.data.roundId, 'clear-2', 3))
-      .toEqual({ ok: true, data: { penaltyCount: 2, scoreAwarded: 500, totalScore: 500 } })
+      .toEqual({ ok: true, data: { penaltyCount: 2, scoreAwarded: 300, totalScore: 300 } })
     expect(await newRoundPenalty).toMatchObject({ roundId: nextRound.data.roundId, count: 2 })
     expect(await reportLines(alice, 'lines-old-round-event', redRound.roundId, 'clear-new', 2))
       .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
@@ -868,15 +868,23 @@ describe('Socket.IO room membership', () => {
         return reportLines(host, `line-cache-r-${eventNumber}`, started.data.roundId, `line-cache-e-${eventNumber}`, 1)
       })
       const responses = await Promise.all(batch)
-    expect(responses.every((response) => response.ok && response.data.penaltyCount === 0 && response.data.scoreAwarded === 100)).toBe(true)
+      responses.forEach((response) => {
+        expect(response).toMatchObject({
+          ok: true,
+          data: {
+            penaltyCount: 0,
+            scoreAwarded: 40,
+          },
+        })
+      })
     }
 
     expect(await reportLines(host, 'line-cache-replay', started.data.roundId, 'line-cache-e-0', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
     expect(await reportLines(host, 'line-cache-overflow', started.data.roundId, 'line-cache-overflow-event', 1))
       .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
     expect(await reportLines(bob, 'line-cache-bob-first', started.data.roundId, 'line-cache-bob-event', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
   })
 
   it('broadcasts accepted scores, replays duplicate clear results, persists the full round, and resets score on restart', async () => {
@@ -894,26 +902,26 @@ describe('Socket.IO room membership', () => {
     await join(otherRoom, 'other-room-join', 'unrelated-room', 'Carol')
     const noCrossRoomScore = expectNoEvent(otherRoom, 'score:updated')
     expect(await reportLines(host, 'score-clear-first', started.data.roundId, 'score-event-first', 2))
-      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     expect(await scoreUpdate).toEqual({
       roundId: started.data.roundId,
       playerId: 'server-player-1',
       playerName: 'Alice',
-      scoreAwarded: 300,
-      totalScore: 300,
+      scoreAwarded: 100,
+      totalScore: 100,
     })
     expect(await scoreUpdateForSender).toEqual({
       roundId: started.data.roundId,
       playerId: 'server-player-1',
       playerName: 'Alice',
-      scoreAwarded: 300,
-      totalScore: 300,
+      scoreAwarded: 100,
+      totalScore: 100,
     })
 
     const noDuplicateScore = expectNoEvent(guest, 'score:updated')
     const noDuplicatePenalty = expectNoEvent(guest, 'penalty:received')
     expect(await reportLines(host, 'score-clear-retry', started.data.roundId, 'score-event-first', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     expect(await noCrossRoomScore).toBe(true)
     expect(await noDuplicateScore).toBe(true)
     expect(await noDuplicatePenalty).toBe(true)
@@ -924,14 +932,14 @@ describe('Socket.IO room membership', () => {
     host.disconnect()
     expect(await over).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
     expect(await activeScoreStore!.readAll()).toEqual([
-      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 300, mode: 'classic' }),
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 100, mode: 'classic' }),
       expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0, mode: 'classic' }),
     ])
 
     const restarted = await restart(guest, 'score-restart')
     if (!restarted.ok) throw new Error('Expected a fresh round after game over')
     expect(await reportLines(guest, 'score-clear-after-restart', restarted.data.roundId, 'score-event-after-restart', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
   })
 
   it('still emits mandatory game-over when score persistence fails', async () => {
@@ -986,7 +994,7 @@ describe('Socket.IO room membership', () => {
       winner: { playerId: 'server-player-2', playerName: 'Bob' },
     })
     expect(await activeScoreStore!.readAll()).toEqual([
-      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 100 }),
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 40 }),
       expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0 }),
     ])
   })
