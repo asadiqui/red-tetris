@@ -7,6 +7,7 @@ export const TICK_INTERVAL_MS = 500
 export const TICK_INTERVAL_BY_MODE: Readonly<Record<BonusMode, number>> = {
   classic: TICK_INTERVAL_MS,
   increased_gravity: 250,
+  score_rush: 800,
 }
 
 // Ask for more pieces when fewer than this many are buffered.

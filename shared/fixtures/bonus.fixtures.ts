@@ -5,6 +5,7 @@
 import type {
   Ack,
   BonusClientToServerEvents,
+  BonusGameOverPayload,
   BonusGameRoundData,
   BonusLinesClearedData,
   BonusMode,
@@ -78,15 +79,21 @@ export const typedStartedNotification: Parameters<BonusServerToClientEvents['gam
 // Accepted 2-line clear: mandatory penalty is retained and score is server-derived.
 export const bonusClearAck = {
   ok: true,
-  data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 },
+  data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 140 },
 } satisfies Ack<BonusLinesClearedData>
 
-// Agreed score table fixtures for each valid clear count.
 export const scoreAwards = [
-  { count: 1, scoreAwarded: 100 },
-  { count: 2, scoreAwarded: 300 },
-  { count: 3, scoreAwarded: 500 },
-  { count: 4, scoreAwarded: 800 },
+  { count: 1, scoreAwarded: 40 },
+  { count: 2, scoreAwarded: 100 },
+  { count: 3, scoreAwarded: 300 },
+  { count: 4, scoreAwarded: 1200 },
+] as const
+
+export const scoreRushAwards = [
+  { linesBefore: 9, count: 2, scoreAwarded: 100, levelAfter: 1 },
+  { linesBefore: 10, count: 1, scoreAwarded: 80, levelAfter: 1 },
+  { linesBefore: 90, count: 1, scoreAwarded: 400, levelAfter: 9 },
+  { linesBefore: 100, count: 1, scoreAwarded: 440, levelAfter: 10 },
 ] as const
 
 export const invalidLineCountAck = {
@@ -97,24 +104,33 @@ export const invalidLineCountAck = {
 // An identical idempotent retry replays the same acknowledgement and score values.
 export const duplicateBonusClearAck = {
   ok: true,
-  data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 },
+  data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 140 },
 } satisfies Ack<BonusLinesClearedData>
 
 export const scoreUpdated = {
   roundId,
   ...bob,
-  scoreAwarded: 300,
-  totalScore: 400,
+  scoreAwarded: 100,
+  totalScore: 140,
 } satisfies ScoreUpdatedPayload
 export const typedScoreNotification: Parameters<BonusServerToClientEvents['score:updated']>[0] = scoreUpdated
 
+// A Score Rush round with two or more players ends with the highest score as winner.
+export const highestScoreGameOver = {
+  roundId,
+  reason: 'highest_score',
+  winner: alice,
+} satisfies BonusGameOverPayload
+export const typedGameOver: Parameters<BonusServerToClientEvents['game:over']>[0] = highestScoreGameOver
+
 // The query is parsed and range-checked at runtime; the wire value is text.
 export const leaderboardQuery = { limit: '10' } satisfies LeaderboardQuery
+export const scoreRushLeaderboardQuery = { mode: 'score_rush', limit: '50' } satisfies LeaderboardQuery
 export const emptyLeaderboard: LeaderboardResponse = { entries: [] }
 export const leaderboard: LeaderboardResponse = {
   entries: [
     { playerName: 'Bob', score: 400, completedAt: '2026-12-20T20:00:00.000Z', mode: 'classic' },
-    { playerName: 'Alice', score: 400, completedAt: '2026-12-20T20:05:00.000Z', mode: 'increased_gravity' },
+    { playerName: 'Alice', score: 400, completedAt: '2026-12-20T20:05:00.000Z', mode: 'classic' },
   ],
 }
 
@@ -158,7 +174,20 @@ export const rejectedLeaderboardLimitQueries: readonly LeaderboardQuery[] = [
   { limit: ['1', '2'] },
 ]
 
+// Without a mode the leaderboard is Classic; any other value than these is HTTP 400 BAD_REQUEST.
+export const leaderboardModes = [
+  { query: undefined, expectedMode: 'classic' },
+  { query: 'classic', expectedMode: 'classic' },
+  { query: 'increased_gravity', expectedMode: 'increased_gravity' },
+  { query: 'score_rush', expectedMode: 'score_rush' },
+] as const
+export const rejectedLeaderboardModeQueries: readonly LeaderboardQuery[] = [
+  { mode: 'turbo' },
+  { mode: '' },
+  { mode: ['classic', 'classic'] },
+]
+
 // Event maps give both implementations one typed source for command/notification arguments.
 type BonusCommandArgs<E extends keyof BonusClientToServerEvents> = Parameters<BonusClientToServerEvents[E]>[0]
 export const typedSetMode: BonusCommandArgs<'room:setMode'> = setModePayload
-export const typedBonusMode: BonusMode = 'classic'
+export const typedBonusModes: readonly BonusMode[] = ['classic', 'increased_gravity', 'score_rush']
