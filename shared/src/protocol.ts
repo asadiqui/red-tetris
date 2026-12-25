@@ -320,8 +320,19 @@ export type NotificationName = keyof ServerToClientEvents
 // additions do not change the required default protocol.
 // ---------------------------------------------------------------------------
 
-/** Agreed bonus contract: supported round modes. `classic` is the room default. */
-export type BonusMode = 'classic' | 'increased_gravity'
+/** Section 9.4: supported round modes. `classic` is the room default. */
+export type BonusMode = 'classic' | 'increased_gravity' | 'score_rush'
+
+/** Section 9.5: a Score Rush player gains a level each time they clear this many lines. */
+export const LINES_PER_LEVEL = 10
+
+/** Section 9.5: `highest_score` ends a Score Rush round that started with two or more players. */
+export type BonusGameOverReason = GameOverReason | 'highest_score'
+
+/** Section 9.5: `highest_score` always has a winner; the mandatory reasons are unchanged. */
+export type BonusGameOverPayload =
+  | GameOverPayload
+  | { roundId: string; reason: 'highest_score'; winner: PlayerSummary }
 
 /** Bonus A1: the host chooses the room mode before a round starts. */
 export interface RoomSetModePayload extends WithRequestId {
@@ -356,9 +367,10 @@ export interface ScoreUpdatedPayload extends PlayerSummary {
   totalScore: number
 }
 
-/** Bonus A1: raw URL query values. Repeated `limit` keys are rejected at runtime. */
+/** Section 9.3: raw URL query values. Unknown modes and repeated keys are rejected at runtime. */
 export interface LeaderboardQuery {
   limit?: string | readonly string[]
+  mode?: string | readonly string[]
 }
 
 /** Bonus A1: one persisted, completed player result. */
@@ -399,11 +411,12 @@ export interface BonusClientToServerEvents extends Omit<
 /** Agreed bonus notification map for the server (server → client). */
 export interface BonusServerToClientEvents extends Omit<
   ServerToClientEvents,
-  'game:started' | 'game:restarted'
+  'game:started' | 'game:restarted' | 'game:over'
 > {
   'room:modeChanged': (payload: RoomModeData) => void
   'game:started': (payload: BonusGameRoundData) => void
   'game:restarted': (payload: BonusGameRoundData) => void
+  'game:over': (payload: BonusGameOverPayload) => void
   'score:updated': (payload: ScoreUpdatedPayload) => void
 }
 
