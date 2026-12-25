@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { access, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, parse } from 'node:path'
 import type { BonusMode } from '@red-tetris/shared'
 
@@ -17,7 +17,7 @@ interface ScoreFile {
   entries: CompletedRoundScore[]
 }
 
-/** Keep exactly the maximum number of entries the agreed leaderboard can return. */
+/** Maximum number of retained results for each mode. */
 export const MAX_RETAINED_SCORE_RECORDS = 50
 
 export interface ScoreStore {
@@ -238,7 +238,7 @@ export class JsonScoreStore implements ScoreStore {
     let suffix = 1
     while (true) {
       try {
-        await access(candidate)
+        await lstat(candidate)
         candidate = join(dir, `${name}.v1.${suffix}${ext}`)
         suffix += 1
       } catch (error) {
