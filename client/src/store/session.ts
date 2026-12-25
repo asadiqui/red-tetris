@@ -1,6 +1,6 @@
 import type {
+  BonusGameOverReason,
   BonusMode,
-  GameOverReason,
   Player,
   PlayerSummary,
   RoomPhase,
@@ -41,7 +41,7 @@ export type SessionState = {
   readonly mode: BonusMode
   readonly players: readonly SessionPlayer[]
   readonly winner: PlayerSummary | null
-  readonly gameOverReason: GameOverReason | null
+  readonly gameOverReason: BonusGameOverReason | null
   readonly lastError: ClientError | null
   readonly lastPlayerName: string | null
 }

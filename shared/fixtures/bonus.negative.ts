@@ -1,9 +1,11 @@
 /** Proposed Bonus A1 shapes that must be rejected by TypeScript. */
 import type {
   BonusClientToServerEvents,
+  BonusGameOverPayload,
   BonusGameRoundData,
   BonusLinesClearedData,
   BonusMode,
+  GameOverPayload,
   LeaderboardEntry,
   RoomSetModePayload,
   ScoreUpdatedPayload,
@@ -32,6 +34,16 @@ const invalidLeaderboardMode: LeaderboardEntry = {
   mode: 'invisible',
 }
 
+// @ts-expect-error highest_score always names a winner
+const highestScoreWithoutWinner: BonusGameOverPayload = { roundId: 'r-1', reason: 'highest_score', winner: null }
+
+const mandatoryHighestScore: GameOverPayload = {
+  roundId: 'r-1',
+  // @ts-expect-error highest_score is not part of the mandatory contract
+  reason: 'highest_score',
+  winner: { playerId: 'p-1', playerName: 'Alice' },
+}
+
 // @ts-expect-error commands outside the proposed contract are not accepted
 type UnknownBonusCommand = BonusClientToServerEvents['game:teleport']
 
@@ -41,4 +53,6 @@ void missingRoundMode
 void missingScoreFields
 void incompleteScoreUpdate
 void invalidLeaderboardMode
+void highestScoreWithoutWinner
+void mandatoryHighestScore
 void (undefined as unknown as UnknownBonusCommand)
