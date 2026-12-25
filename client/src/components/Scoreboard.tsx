@@ -4,9 +4,10 @@ import { formatScore } from './formatScore'
 type ScoreboardProps = {
   readonly players: readonly SessionPlayer[]
   readonly playerId: string | null
+  readonly winnerId?: string | null
 }
 
-export function Scoreboard({ players, playerId }: ScoreboardProps) {
+export function Scoreboard({ players, playerId, winnerId = null }: ScoreboardProps) {
   return (
     <section aria-label="Final scores" className="flex w-full flex-col gap-2 text-left">
       <h3 className="font-sans text-xs font-bold uppercase tracking-wide text-neutral-400">
@@ -30,6 +31,11 @@ export function Scoreboard({ players, playerId }: ScoreboardProps) {
                 {player.playerName}
                 {you && <span className="text-crt-accent"> (you)</span>}
               </span>
+              {player.playerId === winnerId && (
+                <span className="shrink-0 rounded bg-crt-accent px-1.5 py-0.5 font-sans text-xs font-bold text-black">
+                  Winner
+                </span>
+              )}
               <span className="shrink-0 font-mono text-sm font-bold tabular-nums text-neutral-100">
                 {formatScore(player.score)}
               </span>

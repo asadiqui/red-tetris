@@ -63,7 +63,7 @@ export const initialSessionState: SessionState = {
 }
 
 const knownMode = (mode: BonusMode): BonusMode =>
-  mode === 'increased_gravity' ? 'increased_gravity' : 'classic'
+  mode === 'increased_gravity' || mode === 'score_rush' ? mode : 'classic'
 
 const toSessionPlayer = (player: Player | RoomPlayer): SessionPlayer => ({
   playerId: player.playerId,

@@ -1,10 +1,10 @@
-import type { PieceRequestData } from '@red-tetris/shared'
+import type { BonusMode, PieceRequestData } from '@red-tetris/shared'
 import { act, fireEvent, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Provider } from 'react-redux'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PieceType } from '../engine/types'
-import { gameOver, pauseToggled, roundStarted } from '../store/actions'
+import { clearAccepted, gameOver, pauseToggled, roundStarted } from '../store/actions'
 import { initialPlayState } from '../store/play'
 import { initialSessionState } from '../store/session'
 import { initialSettingsState } from '../store/settings'
@@ -147,6 +147,7 @@ describe('useGameLoop: speed of each mode', () => {
   it.each([
     ['classic', 500],
     ['increased_gravity', 250],
+    ['score_rush', 800],
   ] as const)('%s drops and locks on a %i ms tick', async (mode, interval) => {
     const { store, play } = setup()
     act(() => {
@@ -165,6 +166,58 @@ describe('useGameLoop: speed of each mode', () => {
     expect(boardToRows(play().board)).toEqual([])
     await flush(1)
     expect(boardToRows(play().board)).toEqual(['....OO....', '....OO....'])
+  })
+
+  const almostLevelOne = (mode: BonusMode): RootState => ({
+    session: { ...initialSessionState, mode },
+    settings: initialSettingsState,
+    play: {
+      ...initialPlayState,
+      roundId: 'r1',
+      acceptedLines: 9,
+      board: boardFromRows(['LLL....LLL']),
+    },
+  })
+
+  it.each([
+    ['score_rush', 800, 715],
+    ['classic', 500, 500],
+  ] as const)(
+    'in %s an accepted tenth line changes the tick from %i to %i ms',
+    async (mode, slow, next) => {
+      const { store, play } = setup({ type: 'I', preloaded: almostLevelOne(mode) })
+      await flush()
+      await flush(slow)
+      expect(play().piece?.y).toBe(1)
+      press(' ')
+      act(() => {
+        store.dispatch(clearAccepted({ roundId: 'r1', count: 1 }))
+      })
+      expect(vi.getTimerCount()).toBe(1)
+      await flush(next - 1)
+      expect(play().piece?.y).toBe(0)
+      await flush(1)
+      expect(play().piece?.y).toBe(1)
+      await flush(next)
+      expect(play().piece?.y).toBe(2)
+    },
+  )
+
+  it('does not delay the next fall when a level is reached between two ticks', async () => {
+    const { store, play } = setup({ type: 'I', preloaded: almostLevelOne('score_rush') })
+    await flush()
+    await flush(700)
+    press(' ')
+    await flush(40)
+    act(() => {
+      store.dispatch(clearAccepted({ roundId: 'r1', count: 1 }))
+    })
+    await flush(59)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+    await flush(715)
+    expect(play().piece?.y).toBe(2)
   })
 
   it('changes speed when the next round has another mode, with one timer', async () => {

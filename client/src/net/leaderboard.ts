@@ -12,7 +12,7 @@ const isEntry = (value: unknown): value is LeaderboardEntry => {
     Number.isFinite(entry.score) &&
     typeof entry.completedAt === 'string' &&
     !Number.isNaN(Date.parse(entry.completedAt)) &&
-    (entry.mode === 'classic' || entry.mode === 'increased_gravity')
+    (entry.mode === 'classic' || entry.mode === 'increased_gravity' || entry.mode === 'score_rush')
   )
 }
 

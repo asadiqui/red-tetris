@@ -4,8 +4,9 @@ Runs a round on top of the store. The reducers in `src/store` enforce the rules;
 
 ## Files
 
-- `constants.ts`: `TICK_INTERVAL_MS` (500 ms, one row per tick), `TICK_INTERVAL_BY_MODE` (500 ms in `classic`, 250 ms in `increased_gravity`, protocol section 9.4; a grounded piece locks on the next tick, so it also locks sooner), `REFILL_THRESHOLD` (4) and `PIECE_BATCH_SIZE` (8). The subject sets no speed; the values are our choices.
+- `constants.ts`: `TICK_INTERVAL_MS` (500 ms, one row per tick), `TICK_INTERVALS_BY_LEVEL` (500 ms in `classic`, 250 ms in `increased_gravity`, 800 down to 100 ms by level in `score_rush`, protocol sections 9.4 and 9.5; a grounded piece locks on the next tick, so it also locks sooner), `REFILL_THRESHOLD` (4) and `PIECE_BATCH_SIZE` (8). The subject sets no speed; the values are our choices.
 - `keys.ts`: `bindingForKey(key)` returns the action for a game key and whether holding it repeats.
+- `level.ts`: pure functions from the round's accepted lines to the level, the lines left to the next one, and the tick interval of a mode. A new interval never delays the fall already on its way.
 - `pieceSource.ts`: the `PieceSource` type, `(PieceRequestPayload) => Promise<PieceRequestData>`, and `createLocalPieceSource(random)`, an offline stand-in for `piece:request`. The same round and index always give the same piece. It rejects `count` outside 1–16 and negative or fractional `fromIndex`.
 - `controller.ts`: `createGameController(store, source, onError)` with `start`, `step`, `handleKey` and `stop`.
 - `useGameLoop.ts`: the React hook that runs a controller while the round is active.

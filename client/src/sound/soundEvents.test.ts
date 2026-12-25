@@ -1,6 +1,7 @@
 import type { PieceType } from '@red-tetris/shared'
 import { describe, expect, it } from 'vitest'
 import {
+  clearAccepted,
   gameOver,
   hardDropped,
   joinSucceeded,
@@ -90,6 +91,25 @@ describe('soundsFor', () => {
   it.each([1, 2, 3, 4])('a clear of %d replaces the landing sound', (count) => {
     const before = state({ board: rows(count), piece: verticalI })
     expect(soundsOf(before, hardDropped())).toEqual([`clear${count}`])
+  })
+
+  it.each([
+    ['reaching a level in Score Rush', 'score_rush', 9, ['levelUp']],
+    ['staying below it', 'score_rush', 8, []],
+    ['a clear just after a level', 'score_rush', 10, []],
+    ['ten lines in Classic', 'classic', 9, []],
+    ['ten lines in Fast', 'increased_gravity', 9, []],
+  ] as const)('an accepted clear: %s', (_label, mode, acceptedLines, expected) => {
+    const before = state({ acceptedLines }, { mode })
+    expect(soundsOf(before, clearAccepted({ roundId: ROUND, count: 1 }))).toEqual(expected)
+  })
+
+  it('plays only the clear until the server accepts the tenth line', () => {
+    const before = state(
+      { board: rows(1), piece: verticalI, acceptedLines: 9 },
+      { mode: 'score_rush' },
+    )
+    expect(soundsOf(before, hardDropped())).toEqual(['clear1'])
   })
 
   it('plays the drop sound again for a second hard drop', () => {

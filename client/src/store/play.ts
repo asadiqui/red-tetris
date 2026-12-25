@@ -13,6 +13,7 @@ import {
 } from '../engine/piece'
 import type { ActivePiece, BoardGrid } from '../engine/types'
 import {
+  clearAccepted,
   gameOver,
   hardDropped,
   joinSucceeded,
@@ -43,6 +44,7 @@ export type PlayState = {
   readonly pendingPenalty: number
   readonly spectrumSequence: number
   readonly lastCleared: number
+  readonly acceptedLines: number
   readonly lastHardDrop: HardDrop | null
   readonly toppedOut: boolean
   readonly roundOver: boolean
@@ -60,6 +62,7 @@ export const initialPlayState: PlayState = {
   pendingPenalty: 0,
   spectrumSequence: 0,
   lastCleared: 0,
+  acceptedLines: 0,
   lastHardDrop: null,
   toppedOut: false,
   roundOver: false,
@@ -146,6 +149,11 @@ export const playReducer = (
     return ignored
       ? state
       : { ...state, pendingPenalty: state.pendingPenalty + action.payload.count }
+  }
+  if (clearAccepted.match(action)) {
+    return action.payload.roundId === state.roundId
+      ? { ...state, acceptedLines: state.acceptedLines + action.payload.count }
+      : state
   }
   if (spectrumPublished.match(action)) {
     return { ...state, spectrumSequence: state.spectrumSequence + 1 }

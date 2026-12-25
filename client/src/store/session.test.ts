@@ -431,6 +431,15 @@ describe('room mode', () => {
     expect(sessionReducer(fast, modeChanged({ mode: 'classic' })).mode).toBe('classic')
   })
 
+  it('accepts Score Rush from the join answer, a change and a round start', () => {
+    const mode: BonusMode = 'score_rush'
+    expect(sessionReducer(joined(), joinSucceeded({ ...joinData, mode })).mode).toBe(mode)
+    expect(sessionReducer(joined(), modeChanged({ mode })).mode).toBe(mode)
+    expect(sessionReducer(joined(), roundStarted({ roundId: ROUND, players: [], mode })).mode).toBe(
+      mode,
+    )
+  })
+
   it('clears an earlier refused command when it changes', () => {
     const refused = sessionReducer(
       joined(),

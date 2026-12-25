@@ -65,7 +65,9 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
               </>
             )}
           </div>
-          {reason !== null && <Scoreboard players={rankedScores} playerId={playerId} />}
+          {reason !== null && (
+            <Scoreboard players={rankedScores} playerId={playerId} winnerId={winner?.playerId} />
+          )}
           {isHost ? (
             <ModeSelector legend="Next round" onChoose={commands.setMode} compact />
           ) : (

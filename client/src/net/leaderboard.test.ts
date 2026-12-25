@@ -39,14 +39,16 @@ describe('fetchLeaderboard', () => {
     )
   })
 
-  it.each(['classic', 'increased_gravity'] as const)(
+  it.each(['classic', 'increased_gravity', 'score_rush'] as const)(
     'asks for %s, and keeps only its results when the server mixes the modes',
     async (mode) => {
       const fast = { ...entry, playerName: 'Bob', mode: 'increased_gravity' }
-      const fetcher = reply({ entries: [entry, fast, entry] })
+      const rush = { ...entry, playerName: 'Cara', mode: 'score_rush' }
+      const mixed = [entry, fast, rush, entry]
+      const fetcher = reply({ entries: mixed })
       vi.stubGlobal('fetch', fetcher)
       await expect(fetchLeaderboard(mode, new AbortController().signal)).resolves.toEqual(
-        mode === 'classic' ? [entry, entry] : [fast],
+        { classic: [entry, entry], increased_gravity: [fast], score_rush: [rush] }[mode],
       )
       expect(fetcher).toHaveBeenCalledWith(
         `/leaderboard.json?mode=${mode}&limit=50`,

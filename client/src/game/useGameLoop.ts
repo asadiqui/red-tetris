@@ -2,8 +2,8 @@ import { useEffect, useRef } from 'react'
 import { useSelector, useStore } from 'react-redux'
 import { isRoundActive, selectIsPlaying } from '../store/selectors'
 import type { RootState } from '../store/store'
-import { TICK_INTERVAL_BY_MODE } from './constants'
 import { createGameController, type GameController } from './controller'
+import { tickIntervalFor } from './level'
 import type { PieceSource } from './pieceSource'
 
 const logError = (error: unknown) => {
@@ -18,7 +18,9 @@ export const useGameLoop = (source: PieceSource, onError: (error: unknown) => vo
   const active = useSelector((state: RootState) => isRoundActive(state.play))
   const playing = useSelector(selectIsPlaying)
   const roundId = useSelector((state: RootState) => state.play.roundId)
-  const tickInterval = useSelector((state: RootState) => TICK_INTERVAL_BY_MODE[state.session.mode])
+  const tickInterval = useSelector((state: RootState) =>
+    tickIntervalFor(state.session.mode, state.play.acceptedLines),
+  )
   const currentController = useRef<GameController | null>(null)
   const interrupted = useRef<{ roundId: string | null; msToNextTick: number } | null>(null)
 

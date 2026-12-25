@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { createBoard } from '../engine/board'
 import { boardFromRows, boardToRows, deepFreeze } from '../test/boardArt'
 import {
+  clearAccepted,
   gameOver,
   hardDropped,
   joinSucceeded,
@@ -51,6 +52,7 @@ describe('roundStarted', () => {
       toppedOut: true,
       roundOver: true,
       lastCleared: 2,
+      acceptedLines: 34,
     }
     const next = playReducer(dirty, roundStarted({ roundId: 'round-2', players: [] }))
     expect(next).toEqual({ ...initialPlayState, roundId: 'round-2', board: createBoard() })
@@ -195,6 +197,32 @@ describe('ticked', () => {
   it('resets lastCleared when the next piece spawns', () => {
     const cleared: PlayState = { ...playing(), piece: null, lastCleared: 2 }
     expect(playReducer(cleared, spawnNext()).lastCleared).toBe(0)
+  })
+})
+
+describe('clearAccepted', () => {
+  it.each([
+    ['a tick', ticked()],
+    ['a hard drop', hardDropped()],
+  ])('a clear by %s does not count until the server accepts it', (_label, action) => {
+    const state: PlayState = {
+      ...playing(),
+      board: boardFromRows(['IIII..IIII', 'IIII..IIII']),
+      piece: { type: 'O', rotation: 0, x: 3, y: 18 },
+      grounded: true,
+      acceptedLines: 9,
+    }
+    const cleared = playReducer(state, action)
+    expect(cleared.lastCleared).toBe(2)
+    expect(cleared.acceptedLines).toBe(9)
+    const accepted = playReducer(cleared, clearAccepted({ roundId: ROUND, count: 2 }))
+    expect(accepted.acceptedLines).toBe(11)
+    expect(playReducer(accepted, spawnNext()).acceptedLines).toBe(11)
+  })
+
+  it('ignores a clear of another round', () => {
+    const state = playing()
+    expect(playReducer(state, clearAccepted({ roundId: 'old', count: 4 }))).toBe(state)
   })
 })
 
