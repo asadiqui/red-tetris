@@ -2,6 +2,12 @@
 
 Red Tetris is a two-person, browser-based multiplayer Tetris project. The official specification in en.subject.pdf is authoritative. TypeScript is the chosen source language for both application packages; it compiles to JavaScript for Node.js and modern browsers.
 
+## Play online
+
+The game runs at https://red-tetris-ve9b.onrender.com/. Create a room and share its code, or open `https://red-tetris-ve9b.onrender.com/<room>/<player_name>` directly.
+
+It is hosted on Render's free plan, using the root `Dockerfile`. The server sleeps after 15 minutes without traffic, so the first visit afterwards can take about a minute to load. A restart or a new deploy ends running rounds and clears the leaderboard.
+
 ## Current state
 
 The repository uses npm workspaces for the client, server, and shared protocol package. The React/Vite client is owned by Teammate B. The Node server serves the production SPA and its built static assets, provides a health endpoint, and handles Socket.IO room, lifecycle, piece, spectrum, and penalty events.
