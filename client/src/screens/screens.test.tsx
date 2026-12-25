@@ -442,7 +442,7 @@ describe('GameOverScreen', () => {
     const rows = within(screen.getByRole('region', { name: 'Final scores' })).getAllByRole(
       'listitem',
     )
-    expect(rows.map((row) => row.textContent)).toEqual(['1Alice (you)1,500', '2Bob300'])
+    expect(rows.map((row) => row.textContent)).toEqual(['1Alice (you)1,500', '2BobWinner300'])
   })
 
   it('shows a one-line scoreboard after a solo round', () => {
@@ -534,6 +534,47 @@ describe('room mode', () => {
     })
     expect(screen.getByTitle('Increased gravity')).toHaveTextContent('Fast')
     expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('shows the Score Rush tag and your level only in a Score Rush round', () => {
+    const source = createLocalPieceSource(alwaysPick('T'))
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source} />, {
+      session: {
+        phase: 'running',
+        roundId: 'r1',
+        playerId: 'me',
+        players: asHost,
+        mode: 'score_rush',
+      },
+      play: { roundId: 'r1', lines: 34 },
+    })
+    expect(screen.getByText('Score Rush')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Your level' })).toHaveTextContent(
+      'Level 36 lines to next',
+    )
+    act(() => {
+      store.dispatch(modeChanged({ mode: FAST }))
+    })
+    expect(screen.queryByRole('region', { name: 'Your level' })).toBeNull()
+  })
+
+  it('lists the Score Rush winner first on a tie, with a Winner tag', () => {
+    renderWithStore(<GameOverScreen commands={commands()} />, {
+      session: {
+        phase: 'over',
+        roundId: 'r1',
+        playerId: 'me',
+        players: [me({ score: 900 }), bob({ score: 900 })],
+        mode: 'score_rush',
+        winner: { playerId: 'bob', playerName: 'Bob' },
+        gameOverReason: 'highest_score',
+      },
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Bob winsHighest score.')
+    expect(screen.getAllByTestId('final-score').map((row) => row.textContent)).toEqual([
+      '1BobWinner900',
+      '2Alice (you)900',
+    ])
   })
 
   it('shows no tag in a Classic round', () => {

@@ -1,3 +1,4 @@
+import { levelAt } from '../game/level'
 import type { PlayState } from '../store/play'
 import type { RootState } from '../store/store'
 
@@ -10,6 +11,7 @@ export type SoundName =
   | 'clear2'
   | 'clear3'
   | 'clear4'
+  | 'levelUp'
   | 'penalty'
   | 'topOut'
   | 'roundStart'
@@ -51,6 +53,9 @@ export const soundsFor = (before: RootState, after: RootState): SoundName[] => {
   const sounds: SoundName[] = []
   const piece = pieceSound(before.play, after.play)
   if (piece !== null) sounds.push(piece)
+  if (mode === 'score_rush' && levelAt(after.play.lines) > levelAt(before.play.lines)) {
+    sounds.push('levelUp')
+  }
   if (after.play.pendingPenalty > before.play.pendingPenalty) sounds.push('penalty')
   if (!before.play.toppedOut && after.play.toppedOut) sounds.push('topOut')
   return sounds

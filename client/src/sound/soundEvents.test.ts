@@ -92,6 +92,17 @@ describe('soundsFor', () => {
     expect(soundsOf(before, hardDropped())).toEqual([`clear${count}`])
   })
 
+  it.each([
+    ['reaching a level in Score Rush', 'score_rush', 9, ['clear1', 'levelUp']],
+    ['passing it with one clear left', 'score_rush', 8, ['clear1']],
+    ['a clear just after a level', 'score_rush', 10, ['clear1']],
+    ['ten lines in Classic', 'classic', 9, ['clear1']],
+    ['ten lines in Fast', 'increased_gravity', 9, ['clear1']],
+  ] as const)('%s', (_label, mode, lines, expected) => {
+    const before = state({ board: rows(1), piece: verticalI, lines }, { mode })
+    expect(soundsOf(before, hardDropped())).toEqual(expected)
+  })
+
   it('plays the drop sound again for a second hard drop', () => {
     const before = state({ lastHardDrop: { count: 1, trail: [] } })
     expect(soundsOf(before, hardDropped())).toEqual(['hardDrop'])

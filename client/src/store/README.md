@@ -16,7 +16,7 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `phase`                    | `idle`, `joining`, `waiting`, `running`, `over`, `locked` (join refused with `ROOM_LOCKED`), `error` or `disconnected`                                                        |
 | `room`, `playerId`         | this client's room and server-assigned id                                                                                                                                     |
 | `roundId`                  | the current round, or `null`                                                                                                                                                  |
-| `mode`                     | the room's mode (bonus A4): `classic` or `increased_gravity`. A missing or unknown mode at join is `classic`                                                                  |
+| `mode`                     | the room's mode (bonus A4): `classic`, `increased_gravity` or `score_rush`. A missing or unknown mode at join is `classic`                                                    |
 | `players`                  | every member in join order, this player included: `playerId`, `playerName`, `host`, `active`, `spectrum`, `score`. A spectrum not sent yet is ten zeros; a score starts at 0. |
 | `winner`, `gameOverReason` | set by `game:over`, cleared at the next round                                                                                                                                 |
 | `lastError`                | the last `{ code, message }` from a failed command                                                                                                                            |
@@ -32,6 +32,7 @@ Redux Toolkit provides `configureStore`, typed actions (`createAction`) and the 
 | `pendingPenalty`             | penalty rows waiting for the next spawn                                                                |
 | `spectrumSequence`           | the last spectrum sequence published this round; 0 before the first                                    |
 | `lastCleared`                | lines cleared by the most recent lock; 0 again after the next spawn                                    |
+| `lines`                      | lines cleared this round, counted as they lock; Score Rush levels come from it                         |
 | `lastHardDrop`               | the latest hard drop of the round: its `count` and `trail`, for the animation; `null` before the first |
 | `toppedOut`                  | set once when this player tops out                                                                     |
 | `roundOver`                  | set by `game:over` for this round                                                                      |
@@ -77,4 +78,4 @@ Every notification for one round (`spectrumUpdated`, `playerEliminated`, `scoreU
 
 ## Selectors
 
-`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over; `selectIsPlaying` is false during a pause. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece. `selectSelf` is this player's entry (or `null`), `selectIsHost` its host flag (false before joining), `selectOpponents` every other member in join order, and `selectNextPieceType` the first buffered piece's type (or `null`).
+`selectors.ts`: `isRoundActive(play)` and `selectIsPlaying(state)` are true while a round is set and the player has neither topped out nor seen game over; `selectIsPlaying` is false during a pause. `selectVisibleBoard(state)` draws the falling piece over the locked board for display, memoized on board and piece. `selectSelf` is this player's entry (or `null`), `selectIsHost` its host flag (false before joining), `selectOpponents` every other member in join order, and `selectNextPieceType` the first buffered piece's type (or `null`). `selectRankedScores` sorts by score, with a `highest_score` winner first among equals. `selectChase` describes the end of a Score Rush round: who is the last one playing, the best score of the others and the points still needed. It is `null` in other modes, while two or more play, and once nothing is missing.

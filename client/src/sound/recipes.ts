@@ -27,7 +27,9 @@ const sweep = (
   gain: number,
 ): Note[] => [{ wave, from, to, startMs: 0, durationMs, gain }]
 
-const [C4, E4, G4, C5, E5, G5, C6] = [262, 330, 392, 523, 659, 784, 1047]
+const [C4, E4, G4, C5, E5, G5, C6, E6] = [262, 330, 392, 523, 659, 784, 1047, 1319]
+
+const AFTER_CLEAR_MS = 300
 
 export const RECIPES: Readonly<Record<SoundName, readonly Note[]>> = {
   move: sweep('square', 220, 220, 30, 0.12),
@@ -38,6 +40,10 @@ export const RECIPES: Readonly<Record<SoundName, readonly Note[]>> = {
   clear2: melody([C5, E5, G5], 60, 0.2),
   clear3: melody([C5, E5, G5, C6], 60, 0.2),
   clear4: melody([C5, G5, E5, G5, C6, C6], 70, 0.25),
+  levelUp: melody([G5, C6, E6], 70, 0.2).map((note) => ({
+    ...note,
+    startMs: note.startMs + AFTER_CLEAR_MS,
+  })),
   penalty: sweep('sawtooth', 130, 70, 200, 0.25),
   topOut: melody([G4, E4, C4], 130, 0.2),
   roundStart: melody([C4, G4], 90, 0.2),

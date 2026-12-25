@@ -1,4 +1,4 @@
-import type { PieceRequestData } from '@red-tetris/shared'
+import type { BonusMode, PieceRequestData } from '@red-tetris/shared'
 import { act, fireEvent, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { Provider } from 'react-redux'
@@ -147,6 +147,7 @@ describe('useGameLoop: speed of each mode', () => {
   it.each([
     ['classic', 500],
     ['increased_gravity', 250],
+    ['score_rush', 800],
   ] as const)('%s drops and locks on a %i ms tick', async (mode, interval) => {
     const { store, play } = setup()
     act(() => {
@@ -165,6 +166,49 @@ describe('useGameLoop: speed of each mode', () => {
     expect(boardToRows(play().board)).toEqual([])
     await flush(1)
     expect(boardToRows(play().board)).toEqual(['....OO....', '....OO....'])
+  })
+
+  const almostLevelOne = (mode: BonusMode): RootState => ({
+    session: { ...initialSessionState, mode },
+    settings: initialSettingsState,
+    play: {
+      ...initialPlayState,
+      roundId: 'r1',
+      lines: 9,
+      board: boardFromRows(['LLL....LLL']),
+    },
+  })
+
+  it.each([
+    ['score_rush', 800, 715],
+    ['classic', 500, 500],
+  ] as const)('in %s a tenth line changes the tick from %i to %i ms', async (mode, slow, next) => {
+    const { play } = setup({ type: 'I', preloaded: almostLevelOne(mode) })
+    await flush()
+    await flush(slow)
+    expect(play().piece?.y).toBe(1)
+    press(' ')
+    expect(play().lines).toBe(10)
+    expect(vi.getTimerCount()).toBe(1)
+    await flush(next - 1)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+    await flush(next)
+    expect(play().piece?.y).toBe(2)
+  })
+
+  it('does not delay the next fall when a level is reached between two ticks', async () => {
+    const { play } = setup({ type: 'I', preloaded: almostLevelOne('score_rush') })
+    await flush()
+    await flush(700)
+    press(' ')
+    await flush(99)
+    expect(play().piece?.y).toBe(0)
+    await flush(1)
+    expect(play().piece?.y).toBe(1)
+    await flush(715)
+    expect(play().piece?.y).toBe(2)
   })
 
   it('changes speed when the next round has another mode, with one timer', async () => {

@@ -4,10 +4,10 @@ import type { BonusMode } from '@red-tetris/shared'
 // shorter tick also shortens the lock delay.
 export const TICK_INTERVAL_MS = 500
 
-export const TICK_INTERVAL_BY_MODE: Readonly<Record<BonusMode, number>> = {
-  classic: TICK_INTERVAL_MS,
-  increased_gravity: 250,
-  score_rush: 800,
+export const TICK_INTERVALS_BY_LEVEL: Readonly<Record<BonusMode, readonly number[]>> = {
+  classic: [TICK_INTERVAL_MS],
+  increased_gravity: [250],
+  score_rush: [800, 715, 630, 550, 465, 385, 300, 215, 135, 100],
 }
 
 // Ask for more pieces when fewer than this many are buffered.

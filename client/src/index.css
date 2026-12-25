@@ -517,3 +517,18 @@ body {
     animation: none;
   }
 }
+
+.level-up {
+  animation: level-up 600ms ease-out;
+}
+@keyframes level-up {
+  from {
+    transform: scale(1.8);
+    text-shadow: 0 0 12px currentcolor;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .level-up {
+    animation: none;
+  }
+}

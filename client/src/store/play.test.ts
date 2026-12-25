@@ -51,6 +51,7 @@ describe('roundStarted', () => {
       toppedOut: true,
       roundOver: true,
       lastCleared: 2,
+      lines: 34,
     }
     const next = playReducer(dirty, roundStarted({ roundId: 'round-2', players: [] }))
     expect(next).toEqual({ ...initialPlayState, roundId: 'round-2', board: createBoard() })
@@ -191,6 +192,25 @@ describe('ticked', () => {
     expect(locked.lastCleared).toBe(2)
     expect(boardToRows(locked.board)).toEqual([])
   })
+
+  it.each([
+    ['a tick', ticked()],
+    ['a hard drop', hardDropped()],
+  ])(
+    'adds the cleared lines to the round total on %s, and keeps it after the spawn',
+    (_label, action) => {
+      const state: PlayState = {
+        ...playing(),
+        board: boardFromRows(['IIII..IIII', 'IIII..IIII']),
+        piece: { type: 'O', rotation: 0, x: 3, y: 18 },
+        grounded: true,
+        lines: 9,
+      }
+      const next = playReducer(playReducer(state, action), spawnNext())
+      expect(next.lines).toBe(11)
+      expect(next.lastCleared).toBe(0)
+    },
+  )
 
   it('resets lastCleared when the next piece spawns', () => {
     const cleared: PlayState = { ...playing(), piece: null, lastCleared: 2 }

@@ -25,6 +25,17 @@ describe('Scoreboard', () => {
     expect(rows[0]).not.toHaveAttribute('aria-current')
   })
 
+  it('tags only the winner, whatever their rank', () => {
+    render(<Scoreboard players={ranked} playerId="me" winnerId="carol" />)
+    const rows = screen.getAllByTestId('final-score')
+    expect(rows.map((row) => row.textContent?.includes('Winner'))).toEqual([false, false, true])
+  })
+
+  it.each([undefined, null, 'gone'])('tags nobody when the winner is %s', (winnerId) => {
+    render(<Scoreboard players={ranked} playerId="me" winnerId={winnerId} />)
+    expect(screen.queryByText('Winner')).toBeNull()
+  })
+
   it('marks nobody when you are not listed', () => {
     render(<Scoreboard players={ranked} playerId={null} />)
     expect(screen.queryByText('(you)')).toBeNull()

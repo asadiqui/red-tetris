@@ -13,6 +13,7 @@ All effects are synthesized with Web Audio; there are no audio files and no musi
 | Piece falls (tick or soft drop)      | none                                          |
 | Lock on a tick, hard drop            | `lock`, `hardDrop`                            |
 | 1 to 4 lines cleared                 | `clear1` to `clear4`, in place of the landing |
+| New level in Score Rush              | `levelUp`, right after the clear              |
 | Penalty rows received                | `penalty`                                     |
 | You top out                          | `topOut`                                      |
 | Round starts or restarts             | `roundStart`                                  |

@@ -43,6 +43,7 @@ export type PlayState = {
   readonly pendingPenalty: number
   readonly spectrumSequence: number
   readonly lastCleared: number
+  readonly lines: number
   readonly lastHardDrop: HardDrop | null
   readonly toppedOut: boolean
   readonly roundOver: boolean
@@ -60,6 +61,7 @@ export const initialPlayState: PlayState = {
   pendingPenalty: 0,
   spectrumSequence: 0,
   lastCleared: 0,
+  lines: 0,
   lastHardDrop: null,
   toppedOut: false,
   roundOver: false,
@@ -119,6 +121,7 @@ const locked = (state: PlayState, board: BoardGrid, cleared: number): PlayState 
   piece: null,
   grounded: false,
   lastCleared: cleared,
+  lines: state.lines + cleared,
 })
 
 export const playReducer = (
