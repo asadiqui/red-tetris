@@ -31,4 +31,38 @@ describe('Board', () => {
     expect(cells[0]).toBeEmptyDOMElement()
     expect(screen.getByTestId('board')).toHaveAttribute('aria-label', 'Game board')
   })
+
+  it('shows no trail and no bump before a hard drop', () => {
+    render(<Board board={emptyBoard()} />)
+    expect(screen.queryByTestId('drop-trail')).toBeNull()
+    expect(screen.getByTestId('cyber-frame').className).not.toContain('board-bump')
+  })
+
+  it('draws one trail per column, over the cells the piece passed through', () => {
+    const trail = [
+      { x: 4, y: 0, rows: 18 },
+      { x: 5, y: 1, rows: 10 },
+    ]
+    const { container } = render(<Board board={emptyBoard()} hardDrop={{ count: 1, trail }} />)
+    const [first, second] = screen.getAllByTestId('drop-trail')
+    expect(first).toHaveStyle({ left: '40%', top: '0%', width: '10%', height: '90%' })
+    expect(second).toHaveStyle({ left: '50%', top: '5%', width: '10%', height: '50%' })
+    expect(container.querySelectorAll('[data-cell]')).toHaveLength(BOARD_WIDTH * BOARD_HEIGHT)
+  })
+
+  it('restarts the trail and the bump on each hard drop', () => {
+    const trail = [{ x: 4, y: 0, rows: 18 }]
+    const { rerender } = render(<Board board={emptyBoard()} hardDrop={{ count: 1, trail }} />)
+    const firstTrail = screen.getByTestId('drop-trail')
+    const firstBump = screen.getByTestId('cyber-frame').className
+    rerender(<Board board={emptyBoard()} hardDrop={{ count: 2, trail }} />)
+    expect(screen.getByTestId('drop-trail')).not.toBe(firstTrail)
+    expect(screen.getByTestId('cyber-frame').className).not.toBe(firstBump)
+  })
+
+  it('bumps without a trail when the piece was already resting', () => {
+    render(<Board board={emptyBoard()} hardDrop={{ count: 1, trail: [] }} />)
+    expect(screen.queryByTestId('drop-trail')).toBeNull()
+    expect(screen.getByTestId('cyber-frame').className).toContain('board-bump')
+  })
 })

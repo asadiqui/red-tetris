@@ -1,5 +1,5 @@
 import type { PieceDescriptor } from '@red-tetris/shared'
-import { clearLines, collides, lockPiece } from './board'
+import { clearLines, collides, lockPiece, pieceCells } from './board'
 import { rotateClockwise } from './shapes'
 import type { ActivePiece, BoardGrid } from './types'
 
@@ -7,6 +7,14 @@ export type LockResult = {
   readonly board: BoardGrid
   readonly cleared: number
 }
+
+export type TrailColumn = {
+  readonly x: number
+  readonly y: number
+  readonly rows: number
+}
+
+export type HardDropResult = LockResult & { readonly trail: readonly TrailColumn[] }
 
 export type TickResult =
   | {
@@ -59,7 +67,15 @@ export const tick = (board: BoardGrid, piece: ActivePiece, grounded: boolean): T
   return { locked: false, piece, grounded: true }
 }
 
-export const hardDrop = (board: BoardGrid, piece: ActivePiece): LockResult => {
+const dropTrail = (piece: ActivePiece, rows: number): TrailColumn[] => {
+  if (rows === 0) return []
+  const cells = pieceCells(piece)
+  return cells
+    .filter((cell) => !cells.some((other) => other.x === cell.x && other.y < cell.y))
+    .map(({ x, y }) => ({ x, y, rows }))
+}
+
+export const hardDrop = (board: BoardGrid, piece: ActivePiece): HardDropResult => {
   let lowest = piece
   for (
     let next = tryMove(board, lowest, 0, 1);
@@ -68,5 +84,5 @@ export const hardDrop = (board: BoardGrid, piece: ActivePiece): LockResult => {
   ) {
     lowest = next
   }
-  return lockAndClear(board, lowest)
+  return { ...lockAndClear(board, lowest), trail: dropTrail(piece, lowest.y - piece.y) }
 }

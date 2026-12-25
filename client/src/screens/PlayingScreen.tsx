@@ -25,6 +25,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
   const nextPiece = useSelector(selectNextPieceType)
   const opponents = useSelector(selectOpponents)
   const ownScore = useSelector(selectOwnScore)
+  const hardDrop = useSelector((state: RootState) => state.play.lastHardDrop)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
   const mode = useSelector((state: RootState) => state.session.mode)
   useGameLoop(pieceSource)
@@ -41,7 +42,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
         </p>
       )}
       <Arena
-        board={<Board board={board} />}
+        board={<Board board={board} hardDrop={hardDrop} />}
         next={<NextPiece type={nextPiece} />}
         score={
           <div className="flex flex-col items-center gap-3">

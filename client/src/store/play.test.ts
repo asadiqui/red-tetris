@@ -204,6 +204,35 @@ describe('hardDropped', () => {
     expect(boardToRows(state.board)).toEqual(['....OO....', '....OO....'])
     expect(state.lastCleared).toBe(0)
   })
+
+  it('records the trail, and keeps it when the next piece spawns', () => {
+    const dropped = playReducer(playing(['O', 'T']), hardDropped())
+    expect(dropped.lastHardDrop).toEqual({
+      count: 1,
+      trail: [
+        { x: 4, y: 0, rows: 18 },
+        { x: 5, y: 0, rows: 18 },
+      ],
+    })
+    expect(playReducer(dropped, spawnNext()).lastHardDrop).toBe(dropped.lastHardDrop)
+  })
+
+  it('counts every hard drop of the round', () => {
+    const actions = [hardDropped(), spawnNext(), hardDropped()]
+    expect(actions.reduce(playReducer, playing(['O', 'O'])).lastHardDrop?.count).toBe(2)
+  })
+
+  it('records nothing for a piece that locks on a tick', () => {
+    const state = Array.from({ length: 20 }, () => ticked()).reduce(playReducer, playing())
+    expect(state.piece).toBeNull()
+    expect(state.lastHardDrop).toBeNull()
+  })
+
+  it('forgets the last drop when a new round starts', () => {
+    const dropped = playReducer(playing(), hardDropped())
+    const next = playReducer(dropped, roundStarted({ roundId: 'round-2', players: [] }))
+    expect(next.lastHardDrop).toBeNull()
+  })
 })
 
 describe('penaltyReceived', () => {
