@@ -1,4 +1,4 @@
-import type { GameOverReason, PlayerSummary } from '@red-tetris/shared'
+import type { BonusGameOverReason, PlayerSummary } from '@red-tetris/shared'
 import { useSelector } from 'react-redux'
 import { Arena } from '../components/Arena'
 import { CommandError } from '../components/CommandError'
@@ -21,9 +21,10 @@ type GameOverScreenProps = {
   readonly commands: RoomCommands
 }
 
-const REASON_TEXT: Readonly<Record<GameOverReason, string>> = {
+const REASON_TEXT: Readonly<Record<BonusGameOverReason, string>> = {
   last_player: 'Last player standing.',
   no_active_players: 'Every player topped out.',
+  highest_score: 'Highest score.',
   solo_top_out: 'The solo round ended with a top-out.',
 }
 
@@ -64,7 +65,9 @@ export function GameOverScreen({ commands }: GameOverScreenProps) {
               </>
             )}
           </div>
-          {reason !== null && <Scoreboard players={rankedScores} playerId={playerId} />}
+          {reason !== null && (
+            <Scoreboard players={rankedScores} playerId={playerId} winnerId={winner?.playerId} />
+          )}
           {isHost ? (
             <ModeSelector legend="Next round" onChoose={commands.setMode} compact />
           ) : (

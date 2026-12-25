@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest'
 import { createBoard } from '../engine/board'
 import { boardFromRows, boardToRows, deepFreeze } from '../test/boardArt'
 import {
+  clearAccepted,
   gameOver,
   hardDropped,
   joinSucceeded,
   movedLeft,
   movedRight,
+  pauseToggled,
   penaltyReceived,
   piecesReceived,
   rotated,
@@ -50,6 +52,7 @@ describe('roundStarted', () => {
       toppedOut: true,
       roundOver: true,
       lastCleared: 2,
+      acceptedLines: 34,
     }
     const next = playReducer(dirty, roundStarted({ roundId: 'round-2', players: [] }))
     expect(next).toEqual({ ...initialPlayState, roundId: 'round-2', board: createBoard() })
@@ -197,12 +200,67 @@ describe('ticked', () => {
   })
 })
 
+describe('clearAccepted', () => {
+  it.each([
+    ['a tick', ticked()],
+    ['a hard drop', hardDropped()],
+  ])('a clear by %s does not count until the server accepts it', (_label, action) => {
+    const state: PlayState = {
+      ...playing(),
+      board: boardFromRows(['IIII..IIII', 'IIII..IIII']),
+      piece: { type: 'O', rotation: 0, x: 3, y: 18 },
+      grounded: true,
+      acceptedLines: 9,
+    }
+    const cleared = playReducer(state, action)
+    expect(cleared.lastCleared).toBe(2)
+    expect(cleared.acceptedLines).toBe(9)
+    const accepted = playReducer(cleared, clearAccepted({ roundId: ROUND, count: 2 }))
+    expect(accepted.acceptedLines).toBe(11)
+    expect(playReducer(accepted, spawnNext()).acceptedLines).toBe(11)
+  })
+
+  it('ignores a clear of another round', () => {
+    const state = playing()
+    expect(playReducer(state, clearAccepted({ roundId: 'old', count: 4 }))).toBe(state)
+  })
+})
+
 describe('hardDropped', () => {
   it('drops and locks the piece at once', () => {
     const state = playReducer(playing(), hardDropped())
     expect(state.piece).toBeNull()
     expect(boardToRows(state.board)).toEqual(['....OO....', '....OO....'])
     expect(state.lastCleared).toBe(0)
+  })
+
+  it('records the trail, and keeps it when the next piece spawns', () => {
+    const dropped = playReducer(playing(['O', 'T']), hardDropped())
+    expect(dropped.lastHardDrop).toEqual({
+      count: 1,
+      trail: [
+        { x: 4, y: 0, rows: 18 },
+        { x: 5, y: 0, rows: 18 },
+      ],
+    })
+    expect(playReducer(dropped, spawnNext()).lastHardDrop).toBe(dropped.lastHardDrop)
+  })
+
+  it('counts every hard drop of the round', () => {
+    const actions = [hardDropped(), spawnNext(), hardDropped()]
+    expect(actions.reduce(playReducer, playing(['O', 'O'])).lastHardDrop?.count).toBe(2)
+  })
+
+  it('records nothing for a piece that locks on a tick', () => {
+    const state = Array.from({ length: 20 }, () => ticked()).reduce(playReducer, playing())
+    expect(state.piece).toBeNull()
+    expect(state.lastHardDrop).toBeNull()
+  })
+
+  it('forgets the last drop when a new round starts', () => {
+    const dropped = playReducer(playing(), hardDropped())
+    const next = playReducer(dropped, roundStarted({ roundId: 'round-2', players: [] }))
+    expect(next.lastHardDrop).toBeNull()
   })
 })
 
@@ -263,6 +321,62 @@ describe('gameOver', () => {
     const state = playing()
     const action = gameOver({ roundId: 'old', reason: 'solo_top_out', winner: null })
     expect(playReducer(state, action)).toBe(state)
+  })
+})
+
+describe('pauseToggled', () => {
+  const alice = { playerId: 'a', playerName: 'Alice' }
+  const bob = { playerId: 'b', playerName: 'Bob' }
+  const solo = (): PlayState => ({ ...playing(['O', 'T']), solo: true })
+  const paused = (): PlayState => playReducer(solo(), pauseToggled())
+
+  it.each([
+    ['one player', [alice], true],
+    ['two players', [alice, bob], false],
+  ])('a round that starts with %s', (_label, players, pauses) => {
+    const round = playReducer(initialPlayState, roundStarted({ roundId: ROUND, players }))
+    expect(round.paused).toBe(false)
+    expect(playReducer(round, pauseToggled()).paused).toBe(pauses)
+  })
+
+  it('pauses and resumes without changing the board or the piece', () => {
+    const before = solo()
+    expect(playReducer(before, pauseToggled())).toEqual({ ...before, paused: true })
+    expect(playReducer(paused(), pauseToggled())).toEqual(before)
+  })
+
+  it.each([
+    ['with other players', { solo: false }],
+    ['before a round', { roundId: null }],
+    ['after a top-out', { toppedOut: true }],
+    ['after game over', { roundOver: true }],
+  ])('does nothing %s', (_label, change) => {
+    const state: PlayState = { ...solo(), ...change }
+    expect(playReducer(state, pauseToggled())).toBe(state)
+  })
+
+  it.each([movedLeft(), movedRight(), rotated(), ticked(), hardDropped()])(
+    'ignores $type while paused',
+    (action) => {
+      const state = paused()
+      expect(playReducer(state, action)).toBe(state)
+    },
+  )
+
+  it('keeps pieces that arrive while paused, and spawns only after resuming', () => {
+    const waiting: PlayState = { ...started(), solo: true, paused: true }
+    const received = playReducer(waiting, piecesReceived({ pieces: [descriptor(0)] }))
+    expect(received.buffer).toHaveLength(1)
+    expect(playReducer(received, spawnNext())).toBe(received)
+    const resumed = playReducer(received, pauseToggled())
+    expect(playReducer(resumed, spawnNext()).piece?.type).toBe('O')
+  })
+
+  it('ends the pause on game over and on a new round', () => {
+    const over = gameOver({ roundId: ROUND, reason: 'solo_top_out', winner: null })
+    expect(playReducer(paused(), over).paused).toBe(false)
+    const next = roundStarted({ roundId: 'round-2', players: [alice] })
+    expect(playReducer(paused(), next).paused).toBe(false)
   })
 })
 

@@ -9,14 +9,17 @@ import {
   tick,
   tryMove,
   tryRotate,
+  type TrailColumn,
 } from '../engine/piece'
 import type { ActivePiece, BoardGrid } from '../engine/types'
 import {
+  clearAccepted,
   gameOver,
   hardDropped,
   joinSucceeded,
   movedLeft,
   movedRight,
+  pauseToggled,
   penaltyReceived,
   piecesReceived,
   rotated,
@@ -25,6 +28,11 @@ import {
   spectrumPublished,
   ticked,
 } from './actions'
+
+export type HardDrop = {
+  readonly count: number
+  readonly trail: readonly TrailColumn[]
+}
 
 export type PlayState = {
   readonly roundId: string | null
@@ -36,8 +44,12 @@ export type PlayState = {
   readonly pendingPenalty: number
   readonly spectrumSequence: number
   readonly lastCleared: number
+  readonly acceptedLines: number
+  readonly lastHardDrop: HardDrop | null
   readonly toppedOut: boolean
   readonly roundOver: boolean
+  readonly solo: boolean
+  readonly paused: boolean
 }
 
 export const initialPlayState: PlayState = {
@@ -50,12 +62,19 @@ export const initialPlayState: PlayState = {
   pendingPenalty: 0,
   spectrumSequence: 0,
   lastCleared: 0,
+  acceptedLines: 0,
+  lastHardDrop: null,
   toppedOut: false,
   roundOver: false,
+  solo: false,
+  paused: false,
 }
 
 const canControl = (state: PlayState): state is PlayState & { piece: ActivePiece } =>
-  state.piece !== null && !state.toppedOut && !state.roundOver
+  state.piece !== null && !state.toppedOut && !state.roundOver && !state.paused
+
+export const canPause = (state: PlayState): boolean =>
+  state.solo && state.roundId !== null && !state.toppedOut && !state.roundOver
 
 const receivePieces = (state: PlayState, pieces: readonly PieceDescriptor[]): PlayState => {
   const fresh = pieces
@@ -74,9 +93,8 @@ const receivePieces = (state: PlayState, pieces: readonly PieceDescriptor[]): Pl
 }
 
 const spawn = (state: PlayState): PlayState => {
-  if (state.piece !== null || state.toppedOut || state.roundOver || state.buffer.length === 0) {
-    return state
-  }
+  const blocked = state.toppedOut || state.roundOver || state.paused
+  if (state.piece !== null || blocked || state.buffer.length === 0) return state
   const [next, ...rest] = state.buffer
   const { board, overflow } = addPenaltyRows(state.board, state.pendingPenalty)
   const piece = spawnPiece(next)
@@ -113,10 +131,16 @@ export const playReducer = (
   // A new room: nothing from an earlier room's board carries over.
   if (joinSucceeded.match(action)) return { ...initialPlayState, board: createBoard() }
   if (roundStarted.match(action)) {
-    return { ...initialPlayState, roundId: action.payload.roundId, board: createBoard() }
+    const { roundId, players } = action.payload
+    return { ...initialPlayState, roundId, board: createBoard(), solo: players.length === 1 }
   }
   if (gameOver.match(action)) {
-    return action.payload.roundId === state.roundId ? { ...state, roundOver: true } : state
+    return action.payload.roundId === state.roundId
+      ? { ...state, roundOver: true, paused: false }
+      : state
+  }
+  if (pauseToggled.match(action)) {
+    return canPause(state) ? { ...state, paused: !state.paused } : state
   }
   if (piecesReceived.match(action)) return receivePieces(state, action.payload.pieces)
   if (spawnNext.match(action)) return spawn(state)
@@ -125,6 +149,11 @@ export const playReducer = (
     return ignored
       ? state
       : { ...state, pendingPenalty: state.pendingPenalty + action.payload.count }
+  }
+  if (clearAccepted.match(action)) {
+    return action.payload.roundId === state.roundId
+      ? { ...state, acceptedLines: state.acceptedLines + action.payload.count }
+      : state
   }
   if (spectrumPublished.match(action)) {
     return { ...state, spectrumSequence: state.spectrumSequence + 1 }
@@ -142,7 +171,10 @@ export const playReducer = (
   }
   if (hardDropped.match(action)) {
     const result = hardDrop(state.board, state.piece)
-    return locked(state, result.board, result.cleared)
+    return {
+      ...locked(state, result.board, result.cleared),
+      lastHardDrop: { count: (state.lastHardDrop?.count ?? 0) + 1, trail: result.trail },
+    }
   }
   return state
 }

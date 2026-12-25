@@ -480,3 +480,55 @@ body {
     animation: none;
   }
 }
+
+/* Hard drop */
+.drop-trail {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(to bottom, rgb(255 255 255 / 0), rgb(255 255 255 / 0.55));
+  animation: drop-trail-fade 150ms ease-out;
+}
+.board-bump-odd {
+  animation: board-bump-odd 150ms ease-out;
+}
+.board-bump-even {
+  animation: board-bump-even 150ms ease-out;
+}
+@keyframes drop-trail-fade {
+  from {
+    opacity: 1;
+  }
+}
+@keyframes board-bump-odd {
+  30% {
+    transform: translateY(4px);
+  }
+}
+@keyframes board-bump-even {
+  30% {
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop-trail,
+  .board-bump-odd,
+  .board-bump-even {
+    animation: none;
+  }
+}
+
+.level-up {
+  animation: level-up 600ms ease-out;
+}
+@keyframes level-up {
+  from {
+    transform: scale(1.8);
+    text-shadow: 0 0 12px currentcolor;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .level-up {
+    animation: none;
+  }
+}

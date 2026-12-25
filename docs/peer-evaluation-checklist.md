@@ -27,7 +27,6 @@ Every client line is covered. These branches are not, and none of them is requir
 | Where                                | What                                                            | Why it stays                                                                      |
 | ------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `components/useModalKeys.ts:9-12`    | A dialog that is not mounted, or nothing focused when it opened | Defensive; the button that opens a dialog has the focus                           |
-| `components/LeaderboardPanel.tsx:86` | Scores that arrive after the panel closed                       | Guard; closing the panel cancels the request                                      |
 | `game/offlineRoom.ts:29`             | Top-out for a round other than the current one                  | The offline room is a test stand-in; the app uses the socket room                 |
 | `net/socketRoom.ts:156`              | A join answer for a socket that is no longer current            | Unreachable: closing a socket rejects its waiting commands first. Kept as a guard |
 

@@ -1,3 +1,4 @@
+import type { BonusMode } from '@red-tetris/shared'
 import { act, screen, waitFor, waitForElementToBeRemoved } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
@@ -11,6 +12,7 @@ type HeaderState = {
   readonly connection?: ConnectionStatus
   readonly phase?: SessionPhase
   readonly toppedOut?: boolean
+  readonly mode?: BonusMode
 }
 
 const renderHeader = (room: string | null, state: HeaderState = {}) =>
@@ -19,7 +21,11 @@ const renderHeader = (room: string | null, state: HeaderState = {}) =>
       <GameHeader room={room} />
     </MemoryRouter>,
     {
-      session: { connection: state.connection ?? 'connected', phase: state.phase ?? 'waiting' },
+      session: {
+        connection: state.connection ?? 'connected',
+        phase: state.phase ?? 'waiting',
+        mode: state.mode ?? 'classic',
+      },
       play: { toppedOut: state.toppedOut ?? false },
     },
   )
@@ -169,7 +175,7 @@ describe('GameHeader', () => {
     const openLeaderboard = async () => {
       vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ entries: [] })))
       await userEvent.click(screen.getByRole('button', { name: 'Leaderboard' }))
-      return screen.findByText(/No scores yet/)
+      return screen.findByText(/scores yet/)
     }
 
     afterEach(() => {
@@ -204,6 +210,17 @@ describe('GameHeader', () => {
       await waitForElementToBeRemoved(() => screen.queryByRole('dialog'))
       // React returns the focus in an effect cleanup, which can run just after the removal.
       await waitFor(() => expect(screen.getByRole('button', { name: 'Leaderboard' })).toHaveFocus())
+    })
+
+    it.each([
+      ['the landing page', null, 'classic', 'Classic'],
+      ['the landing page after a Fast room', null, 'increased_gravity', 'Classic'],
+      ['a Classic room', 'red', 'classic', 'Classic'],
+      ['a Fast room', 'red', 'increased_gravity', 'Fast'],
+    ] as const)('on %s, opens on the right mode', async (_label, room, mode, name) => {
+      renderHeader(room, { mode })
+      await openLeaderboard()
+      expect(screen.getByRole('tab', { selected: true })).toHaveTextContent(name)
     })
 
     it('disappears at once when the round starts', async () => {

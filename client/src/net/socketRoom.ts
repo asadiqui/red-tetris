@@ -4,6 +4,7 @@ import type { PieceSource } from '../game/pieceSource'
 import { playReports, type PlayReport } from '../game/playReports'
 import type { ConnectRoom, RoomConnection } from '../game/roomCommands'
 import {
+  clearAccepted,
   connectionChanged,
   connectionLost,
   errorReported,
@@ -95,6 +96,7 @@ export const createSocketRoom =
             })
             .then((ack) => {
               reportUnexpectedFailure(ack)
+              if (ack.ok) store.dispatch(clearAccepted({ roundId, count: report.count }))
               recordOwnScore(ack, roundId)
             }, onSendRejected)
           return

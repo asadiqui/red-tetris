@@ -243,16 +243,18 @@ No application handlers are implemented by this document. Step 2 onward can impl
 
 Both teammates accepted these bonus-only decisions on 2026-12-22 after review of PR #33. They do not change mandatory gameplay when bonus behavior is unused. The detailed rationale and examples remain in [`docs/bonus-contract-proposal.md`](bonus-contract-proposal.md). Shared TypeScript definitions and positive/negative compile-time fixtures are in `shared/`.
 
+Revised on 2026-12-24 with the decisions from the PR #53 review: Nintendo points (9.1), scores kept per mode and the old score file archived (9.2, 9.3), and the Score Rush mode (9.4, 9.5). Where this section and `docs/bonus-contract-proposal.md` differ, this section wins.
+
 ### 9.1 Scoring and score notifications
 
-The server awards points for each accepted `game:linesCleared` command using the validated clear count: 1 line = 100 points, 2 = 300, 3 = 500, and 4 = 800. Do not add level, combo, survival-time, or mode multipliers. The client sends no score total. `penaltyCount` remains `max(0, count - 1)` and is returned alongside the new score fields.
+The server awards points for each accepted `game:linesCleared` command using the validated clear count: 1 line = 40 points, 2 = 100, 3 = 300, and 4 = 1200, multiplied by the player's level plus one. The level is always 0 outside `score_rush` (section 9.5), so other modes award the base points. There are no combo, survival-time, or soft-drop points: the server cannot verify how far a client says a piece was dropped. The client sends no score total. `penaltyCount` remains `max(0, count - 1)` and is returned alongside the new score fields.
 
 An accepted event is identified by the sending player and `eventId` within its round. Repeating an accepted event ID replays its original acknowledgement, including `penaltyCount`, `scoreAwarded`, and `totalScore`, and emits no additional penalty or score notification. A new event ID represents a new clear. Invalid counts, stale rounds, ended rounds, inactive players, or malformed payloads do not change the score.
 
 The acknowledgement for an accepted clear is:
 
 ```json
-{ "ok": true, "data": { "penaltyCount": 1, "scoreAwarded": 300, "totalScore": 400 } }
+{ "ok": true, "data": { "penaltyCount": 1, "scoreAwarded": 100, "totalScore": 140 } }
 ```
 
 After each accepted clear, the server emits `score:updated` to every member of that room, including the sender:
@@ -262,8 +264,8 @@ After each accepted clear, the server emits `score:updated` to every member of t
   "roundId": "round-opaque-id",
   "playerId": "server-id-1",
   "playerName": "Alice",
-  "scoreAwarded": 300,
-  "totalScore": 400
+  "scoreAwarded": 100,
+  "totalScore": 140
 }
 ```
 
@@ -271,9 +273,20 @@ Each round starts with zero scores, including a restart. These values describe t
 
 ### 9.2 Completed-round persistence
 
-Persist one result per player per completed round, keyed by `(roundId, playerId)`. Record zero-score results too. To bound memory and file growth, retain the 50 highest individual results by the leaderboard order in section 9.3: score descending, then `completedAt`, `roundId`, and `playerId` ascending. When full, a lower-ranked result may be dropped; a new result displaces an existing one only when it ranks higher. The cap matches the leaderboard's maximum `limit` of 50.
+Persist one result per player per completed round, keyed by `(roundId, playerId)`. Record zero-score results too. To bound memory and file growth, retain the 50 highest individual results **of each mode** by the leaderboard order in section 9.3: score descending, then `completedAt`, `roundId`, and `playerId` ascending. When a mode is full, a lower-ranked result of that mode may be dropped; a new result displaces an existing one only when it ranks higher in the same mode. The cap matches the leaderboard's maximum `limit` of 50.
 
-Both teammates agreed during PR #41 review to retain the top 50 results using the leaderboard order.
+Both teammates agreed during PR #41 review to retain the top 50 results using the leaderboard order, and during PR #53 review to do so per mode.
+
+The score file uses `version: 2`. A `version: 1` file holds results from the earlier points, which are not comparable, so it is archived rather than loaded. The server does this once, when it first loads the file:
+
+| Score file found | Server behavior |
+| --- | --- |
+| none | start with an empty leaderboard |
+| `version: 1` | rename it to a backup in the same directory (`scores.json` becomes `scores.v1.json`), log it, and start an empty `version: 2` leaderboard |
+| `version: 1`, backup name taken | use another free name; never overwrite an existing backup |
+| `version: 1`, rename fails | leave the file untouched, log the error, and keep new results in process memory only |
+| `version: 2` | load it |
+| anything else | treat it as a storage read failure (section 9.3) and do not overwrite the file |
 
 Keep the player-entered `playerName` as a display label; duplicate names are distinct players. The URL name and in-memory player ID are not authenticated identities. The leaderboard is a casual, unverified high-score board under the existing client-report trust model.
 
@@ -283,14 +296,58 @@ When a round ends, enqueue a record for every player who was in it, including pl
 
 ### 9.3 Leaderboard HTTP contract
 
-`GET /leaderboard.json?limit=10` returns `{ "entries": [...] }` with HTTP 200. The default limit is 10; accept integer values 1 through 50. Reject malformed, empty, out-of-range, fractional, or repeated `limit` values with HTTP 400 and `{ "error": { "code": "BAD_REQUEST", "message": "..." } }`. An empty store returns `{ "entries": [] }`.
+`GET /leaderboard.json?mode=classic&limit=10` returns `{ "entries": [...] }` with HTTP 200, holding only results of that mode. `mode` is one of the section 9.4 modes and defaults to `classic`. Reject an unknown, empty, or repeated `mode` with HTTP 400 and the `BAD_REQUEST` body below. The default limit is 10; accept integer values 1 through 50. Reject malformed, empty, out-of-range, fractional, or repeated `limit` values with HTTP 400 and `{ "error": { "code": "BAD_REQUEST", "message": "..." } }`. A mode without results returns `{ "entries": [] }`.
 
 Each entry is `{ "playerName", "score", "completedAt", "mode" }`. Sort by score descending, then `completedAt` ascending, then `roundId` ascending, then `playerId` ascending for stable ties. Return at most the requested number of entries. A storage read or parse failure returns HTTP 500 with `{ "error": { "code": "INTERNAL_ERROR", "message": "Unable to read the leaderboard." } }`; do not expose paths or exception text. The route has one path segment and does not consume a valid two-segment game URL.
 
 ### 9.4 Room modes
 
-The supported modes are `classic` and `increased_gravity`; new rooms default to `classic`, which preserves mandatory gameplay. The host can send `room:setMode` with `{ "requestId", "mode" }` in `waiting` or `over`. Success acknowledges `{ "mode" }` and emits `room:modeChanged` with the same data to all room members. A non-host receives `HOST_ONLY`; a request during `running` receives `GAME_ALREADY_RUNNING`; an unknown mode receives `BAD_REQUEST`. Rejections do not change the mode or broadcast.
+New rooms default to `classic`, which preserves mandatory gameplay.
 
-The current mode is included in bonus `room:join` acknowledgement data, and in `game:start`/`game:restart` acknowledgement data and `game:started`/`game:restarted` notifications. A new room is `classic`; its selection remains while the room exists and is removed with the room. `increased_gravity` means a 250 ms drop interval instead of the mandatory 500 ms. Board rules, score awards, penalty timing, and win conditions do not change. The client owns the selection UI and applies the interval; the server validates, stores, and relays the selected mode.
+| Mode | Fall speed | Round end and winner |
+| --- | --- | --- |
+| `classic` | 500 ms per row | last player standing (section 5.2) |
+| `increased_gravity` | 250 ms per row | last player standing (section 5.2) |
+| `score_rush` | by the player's level (section 9.5) | highest score (section 9.5) |
+
+The host can send `room:setMode` with `{ "requestId", "mode" }` in `waiting` or `over`. Success acknowledges `{ "mode" }` and emits `room:modeChanged` with the same data to all room members. A non-host receives `HOST_ONLY`; a request during `running` receives `GAME_ALREADY_RUNNING`; an unknown mode receives `BAD_REQUEST`. Rejections do not change the mode or broadcast.
+
+The current mode is included in bonus `room:join` acknowledgement data, and in `game:start`/`game:restart` acknowledgement data and `game:started`/`game:restarted` notifications. A new room is `classic`; its selection remains while the room exists and is removed with the room. Board rules, the piece sequence, and penalties are the same in every mode. The client owns the selection UI and applies the interval; the server validates, stores, and relays the selected mode.
 
 The bonus `GAME_ALREADY_RUNNING` use is specifically a `room:setMode` attempt during `running`; section 6's mandatory start/restart meanings remain unchanged. All bonus commands use the existing acknowledgement envelope and must preserve room isolation.
+
+### 9.5 Score Rush
+
+This section applies only to rounds played in `score_rush`.
+
+**Levels.** Each player has their own level, `floor(lines cleared this round / 10)`, starting at 0 every round. A clear is awarded at the level before that clear: a player with 9 lines who clears 2 gets 100 points and is then at level 1. Client and server each count lines from the same accepted clears, so the level is not sent. Replaying an accepted `eventId` adds neither points nor lines.
+
+The client sets the fall speed from the player's level:
+
+| Level | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 and up |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ms per row | 800 | 715 | 630 | 550 | 465 | 385 | 300 | 215 | 135 | 100 |
+
+The speed stops changing at level 9; the level and its points keep growing.
+
+**Round end.** A player who tops out is eliminated as in section 5.6 but keeps their score and can still win. A player who leaves or disconnects forfeits, whatever their score. In a round that started with two or more players, the server checks after every top-out, departure, and accepted clear:
+
+| Active players | Situation | Result |
+| --- | --- | --- |
+| 2 or more | any | the round goes on |
+| 1 | their score is below the best score of the other members still in the room | the round goes on |
+| 1 | their score equals or beats it, or there is no other member | the round ends and they win |
+| 0 | at least one member of the round is still in the room | the round ends; the highest score among those members wins, and on a tie the one eliminated last |
+| 0 | the room is empty | no winner; the room is removed, there is nobody to notify, and the results are still recorded |
+
+The server then emits `game:over` with a winner and the reason `highest_score`, which only this mode uses:
+
+```json
+{
+  "roundId": "round-opaque-id",
+  "winner": { "playerId": "server-id-1", "playerName": "Alice" },
+  "reason": "highest_score"
+}
+```
+
+When a clear ends the round, `score:updated` is emitted before `game:over`. A round that started with one player ends at the top-out with `solo_top_out` and no winner, as in section 4.

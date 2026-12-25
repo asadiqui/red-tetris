@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { PieceType } from '@red-tetris/shared'
+import type { BonusMode, PieceType } from '@red-tetris/shared'
 import { io } from 'socket.io-client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createGameServer } from '../../../server/src/index.js'
@@ -19,7 +19,7 @@ import { selectIsHost } from '../store/selectors'
 import { ZERO_SPECTRUM } from '../store/session'
 import { makeStore, type AppStore } from '../store/store'
 import type { RoomSocket } from './commands'
-import { fetchLeaderboard, LEADERBOARD_URL } from './leaderboard'
+import { fetchLeaderboard, leaderboardUrl } from './leaderboard'
 import { createSocketRoom } from './socketRoom'
 
 const WAIT = { timeout: 3_000, interval: 10 }
@@ -528,8 +528,8 @@ describe('the files index.html links to, served by the real server', () => {
 })
 
 describe('leaderboard from the real server (bonus A3)', () => {
-  const leaderboardAt = (url: string) =>
-    fetchLeaderboard(new AbortController().signal, `${url}${LEADERBOARD_URL}`)
+  const leaderboardAt = (url: string, mode: BonusMode = 'classic') =>
+    fetchLeaderboard(mode, new AbortController().signal, `${url}${leaderboardUrl(mode)}`)
 
   it('is empty before any round, then lists a round as soon as it ends', async () => {
     const url = await startServer(['O'])
@@ -545,6 +545,7 @@ describe('leaderboard from the real server (bonus A3)', () => {
     await expect(leaderboardAt(url)).resolves.toEqual([
       { playerName: 'Alice', score: 300, completedAt: expect.any(String), mode: 'classic' },
     ])
+    await expect(leaderboardAt(url, 'increased_gravity')).resolves.toEqual([])
   })
 })
 

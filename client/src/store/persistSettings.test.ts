@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { joinRequested, paletteChosen } from './actions'
+import { joinRequested, muteToggled, paletteChosen, volumeChosen } from './actions'
 import {
   browserStorage,
   createPersistedStore,
-  loadPalette,
-  PALETTE_STORAGE_KEY,
-  savePalette,
+  loadSettings,
+  saveChangedSettings,
+  STORAGE_KEYS,
   type KeyValueStorage,
 } from './persistSettings'
+import { DEFAULT_VOLUME, initialSettingsState } from './settings'
+
+const PALETTE_KEY = STORAGE_KEYS.palette
 
 // An in-memory Storage that records every write.
 const memoryStorage = (initial: Record<string, string> = {}) => {
@@ -38,44 +41,71 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('loadPalette', () => {
-  it('uses red without any storage', () => {
-    expect(loadPalette(null)).toBe('red')
+describe('loadSettings', () => {
+  it('uses the defaults without any storage', () => {
+    expect(loadSettings(null)).toEqual(initialSettingsState)
   })
 
-  it('uses red when nothing was saved', () => {
-    expect(loadPalette(memoryStorage().storage)).toBe('red')
+  it('uses the defaults when nothing was saved', () => {
+    expect(loadSettings(memoryStorage().storage)).toEqual(initialSettingsState)
   })
 
   it.each(['colorblind', 'vivid', 'red'])('restores a saved %s palette', (palette) => {
-    expect(loadPalette(memoryStorage({ [PALETTE_STORAGE_KEY]: palette }).storage)).toBe(palette)
+    expect(loadSettings(memoryStorage({ [PALETTE_KEY]: palette }).storage).palette).toBe(palette)
   })
 
   it.each(['pink', '', 'Colorblind', '"vivid"'])('uses red for a saved value %j', (saved) => {
-    expect(loadPalette(memoryStorage({ [PALETTE_STORAGE_KEY]: saved }).storage)).toBe('red')
+    expect(loadSettings(memoryStorage({ [PALETTE_KEY]: saved }).storage).palette).toBe('red')
   })
 
-  it('uses red and warns when reading fails', () => {
+  it.each([
+    ['80', 'false', 80, false],
+    ['80', 'true', 80, true],
+    ['100', null, 100, false],
+    // Volume 0 is always muted.
+    ['0', 'false', 0, true],
+    ['', 'yes', DEFAULT_VOLUME, false],
+    ['101', 'false', DEFAULT_VOLUME, false],
+    ['-5', 'false', DEFAULT_VOLUME, false],
+    ['5.5', 'false', DEFAULT_VOLUME, false],
+    ['loud', 'true', DEFAULT_VOLUME, true],
+  ])('reads saved volume %j and muted %j', (volume, muted, expectedVolume, expectedMuted) => {
+    const { storage } = memoryStorage({
+      [STORAGE_KEYS.volume]: volume,
+      ...(muted === null ? {} : { [STORAGE_KEYS.muted]: muted }),
+    })
+    const loaded = loadSettings(storage)
+    expect(loaded.volume).toBe(expectedVolume)
+    expect(loaded.muted).toBe(expectedMuted)
+  })
+
+  it('uses the defaults and warns when reading fails', () => {
     const warn = silenceWarnings()
-    expect(loadPalette(failing())).toBe('red')
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('saved palette'), expect.any(Error))
+    expect(loadSettings(failing())).toEqual(initialSettingsState)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('saved settings'), expect.any(Error))
   })
 })
 
-describe('savePalette', () => {
-  it('writes the palette under its key', () => {
+describe('saveChangedSettings', () => {
+  const changed = { palette: 'vivid', volume: 80, muted: true } as const
+
+  it('writes each changed setting under its own key', () => {
     const { storage, writes } = memoryStorage()
-    savePalette(storage, 'vivid')
-    expect(writes).toEqual([[PALETTE_STORAGE_KEY, 'vivid']])
+    saveChangedSettings(storage, initialSettingsState, changed)
+    expect(writes).toEqual([
+      [STORAGE_KEYS.palette, 'vivid'],
+      [STORAGE_KEYS.volume, '80'],
+      [STORAGE_KEYS.muted, 'true'],
+    ])
   })
 
   it('does nothing without storage', () => {
-    expect(() => savePalette(null, 'vivid')).not.toThrow()
+    expect(() => saveChangedSettings(null, initialSettingsState, changed)).not.toThrow()
   })
 
   it('warns instead of throwing when writing fails', () => {
     const warn = silenceWarnings()
-    expect(() => savePalette(failing(), 'vivid')).not.toThrow()
+    expect(() => saveChangedSettings(failing(), initialSettingsState, changed)).not.toThrow()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('save'), expect.any(Error))
   })
 })
@@ -97,7 +127,7 @@ describe('browserStorage', () => {
 
 describe('createPersistedStore', () => {
   it('starts from the saved palette, with the rest of the state fresh', () => {
-    const store = createPersistedStore(memoryStorage({ [PALETTE_STORAGE_KEY]: 'vivid' }).storage)
+    const store = createPersistedStore(memoryStorage({ [PALETTE_KEY]: 'vivid' }).storage)
     expect(store.getState().settings.palette).toBe('vivid')
     expect(store.getState().session.phase).toBe('idle')
   })
@@ -108,14 +138,25 @@ describe('createPersistedStore', () => {
     store.dispatch(paletteChosen('colorblind'))
     store.dispatch(paletteChosen('vivid'))
     expect(writes).toEqual([
-      [PALETTE_STORAGE_KEY, 'colorblind'],
-      [PALETTE_STORAGE_KEY, 'vivid'],
+      [PALETTE_KEY, 'colorblind'],
+      [PALETTE_KEY, 'vivid'],
     ])
     expect(createPersistedStore(storage).getState().settings.palette).toBe('vivid')
   })
 
+  it('restores the volume and mute after a reload', () => {
+    const { storage } = memoryStorage()
+    const store = createPersistedStore(storage)
+    store.dispatch(volumeChosen(80))
+    store.dispatch(muteToggled())
+    expect(createPersistedStore(storage).getState().settings).toMatchObject({
+      volume: 80,
+      muted: true,
+    })
+  })
+
   it('writes nothing for game actions or for choosing the same palette again', () => {
-    const { storage, writes } = memoryStorage({ [PALETTE_STORAGE_KEY]: 'vivid' })
+    const { storage, writes } = memoryStorage({ [PALETTE_KEY]: 'vivid' })
     const store = createPersistedStore(storage)
     store.dispatch(joinRequested({ room: 'red', playerName: 'Alice' }))
     store.dispatch(paletteChosen('vivid'))

@@ -265,6 +265,38 @@ describe('PlayingScreen', () => {
     expect(screen.getByTestId('board').querySelectorAll('[data-cell="T"]')).toHaveLength(4)
   })
 
+  it('shows the trail of a hard drop while the next piece is already falling', async () => {
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
+      play: { roundId: 'local-1' },
+    })
+    await act(async () => {})
+    await userEvent.keyboard(' ')
+    expect(screen.getAllByTestId('drop-trail')).toHaveLength(3)
+    expect(store.getState().play.piece).not.toBeNull()
+  })
+
+  it('hides the board while paused, and brings it back on resume', async () => {
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
+      play: { roundId: 'local-1', solo: true },
+    })
+    await act(async () => {})
+    await userEvent.keyboard(' ')
+    const filled = () =>
+      screen.getByTestId('board').querySelectorAll('[data-cell]:not([data-cell="empty"])')
+    expect(filled()).toHaveLength(8)
+
+    await userEvent.keyboard('p')
+    expect(screen.getByRole('status')).toHaveTextContent('Paused')
+    expect(filled()).toHaveLength(0)
+
+    await userEvent.keyboard('p')
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(filled()).toHaveLength(8)
+    expect(store.getState().play.paused).toBe(false)
+  })
+
   it('tells an eliminated player to wait for the round to end', () => {
     renderWithStore(<PlayingScreen pieceSource={source()} />, {
       session: { phase: 'running', roundId: 'r1', playerId: 'me', players: [me(), bob()] },
@@ -303,6 +335,13 @@ describe('GameOverScreen', () => {
       'last_player',
       'Bob wins',
       'Last player standing.',
+    ],
+    [
+      'the highest score wins',
+      { playerId: 'bob', playerName: 'Bob' },
+      'highest_score',
+      'Bob wins',
+      'Highest score.',
     ],
     ['nobody is left', null, 'no_active_players', 'No winner', 'Every player topped out.'],
     ['a solo top-out', null, 'solo_top_out', 'No winner', 'The solo round ended with a top-out.'],
@@ -403,7 +442,7 @@ describe('GameOverScreen', () => {
     const rows = within(screen.getByRole('region', { name: 'Final scores' })).getAllByRole(
       'listitem',
     )
-    expect(rows.map((row) => row.textContent)).toEqual(['1Alice (you)1,500', '2Bob300'])
+    expect(rows.map((row) => row.textContent)).toEqual(['1Alice (you)1,500', '2BobWinner300'])
   })
 
   it('shows a one-line scoreboard after a solo round', () => {
@@ -495,6 +534,47 @@ describe('room mode', () => {
     })
     expect(screen.getByTitle('Increased gravity')).toHaveTextContent('Fast')
     expect(screen.queryByRole('radio')).toBeNull()
+  })
+
+  it('shows the Score Rush tag and your level only in a Score Rush round', () => {
+    const source = createLocalPieceSource(alwaysPick('T'))
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source} />, {
+      session: {
+        phase: 'running',
+        roundId: 'r1',
+        playerId: 'me',
+        players: asHost,
+        mode: 'score_rush',
+      },
+      play: { roundId: 'r1', acceptedLines: 34 },
+    })
+    expect(screen.getByText('Score Rush')).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Your level' })).toHaveTextContent(
+      'Level 36 lines to next',
+    )
+    act(() => {
+      store.dispatch(modeChanged({ mode: FAST }))
+    })
+    expect(screen.queryByRole('region', { name: 'Your level' })).toBeNull()
+  })
+
+  it('lists the Score Rush winner first on a tie, with a Winner tag', () => {
+    renderWithStore(<GameOverScreen commands={commands()} />, {
+      session: {
+        phase: 'over',
+        roundId: 'r1',
+        playerId: 'me',
+        players: [me({ score: 900 }), bob({ score: 900 })],
+        mode: 'score_rush',
+        winner: { playerId: 'bob', playerName: 'Bob' },
+        gameOverReason: 'highest_score',
+      },
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Bob winsHighest score.')
+    expect(screen.getAllByTestId('final-score').map((row) => row.textContent)).toEqual([
+      '1BobWinner900',
+      '2Alice (you)900',
+    ])
   })
 
   it('shows no tag in a Classic round', () => {

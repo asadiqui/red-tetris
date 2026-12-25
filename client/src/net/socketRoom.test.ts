@@ -2,6 +2,7 @@ import type { BonusRoomJoinData, PieceType, Spectrum } from '@red-tetris/shared'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PIECE_BATCH_SIZE, REFILL_THRESHOLD } from '../game/constants'
 import { createGameController } from '../game/controller'
+import { levelAt, tickIntervalFor } from '../game/level'
 import { hardDropped, movedLeft, movedRight, piecesReceived, spawnNext } from '../store/actions'
 import { selectIsPlaying } from '../store/selectors'
 import { makeStore } from '../store/store'
@@ -650,6 +651,77 @@ describe('createSocketRoom: reports to the server', () => {
     context.socket().last('spectrum:update').answer({ ok: true, data: {} })
     await flush()
     expect(context.store.getState().session.lastError).toBeNull()
+  })
+})
+
+describe('createSocketRoom: Score Rush levels follow accepted clears', () => {
+  const ACCEPTED = {
+    ok: true,
+    data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 },
+  } as const
+  const speed = ({ store }: Setup) => {
+    const { play, session } = store.getState()
+    return {
+      level: levelAt(play.acceptedLines),
+      ms: tickIntervalFor(session.mode, play.acceptedLines),
+    }
+  }
+  const LEVEL_0 = { level: 0, ms: 800 }
+  const LEVEL_1 = { level: 1, ms: 715 }
+
+  // Eight accepted lines, then a two-line clear the server has not answered yet.
+  const awaitingTenthLine = async () => {
+    const context = await joined({ mode: 'score_rush' })
+    context
+      .socket()
+      .notify('game:started', { roundId: 'r1', mode: 'score_rush', players: [alice, bob] })
+    givePieces(context, 25)
+    for (let clear = 0; clear < 4; clear += 1) {
+      clearTwoLines(context)
+      context.socket().last('game:linesCleared').answer(ACCEPTED)
+    }
+    await flush()
+    clearTwoLines(context)
+    return context
+  }
+
+  it('waits for the answer, then goes up when the clear is accepted', async () => {
+    const context = await awaitingTenthLine()
+    expect(context.socket().sentOf('game:linesCleared')).toHaveLength(5)
+    expect(speed(context)).toEqual(LEVEL_0)
+    context.socket().last('game:linesCleared').answer(ACCEPTED)
+    await flush()
+    expect(speed(context)).toEqual(LEVEL_1)
+  })
+
+  it.each(['GAME_NOT_RUNNING', 'ROUND_MISMATCH', 'PLAYER_NOT_ACTIVE', 'BAD_REQUEST'] as const)(
+    'stays the same when the clear is refused with %s, and the next accepted one still counts',
+    async (code) => {
+      const context = await awaitingTenthLine()
+      context
+        .socket()
+        .last('game:linesCleared')
+        .answer({ ok: false, error: { code, message: 'refused' } })
+      await flush()
+      expect(speed(context)).toEqual(LEVEL_0)
+
+      givePieces(context, 5)
+      clearTwoLines(context)
+      context.socket().last('game:linesCleared').answer(ACCEPTED)
+      await flush()
+      expect(speed(context)).toEqual(LEVEL_1)
+    },
+  )
+
+  it('ignores an acceptance that arrives after the next round started', async () => {
+    const context = await awaitingTenthLine()
+    const late = context.socket().last('game:linesCleared')
+    context
+      .socket()
+      .notify('game:restarted', { roundId: 'r2', mode: 'score_rush', players: [alice, bob] })
+    late.answer(ACCEPTED)
+    await flush()
+    expect(context.store.getState().play.acceptedLines).toBe(0)
   })
 })
 

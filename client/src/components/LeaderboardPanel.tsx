@@ -1,23 +1,28 @@
-import type { LeaderboardEntry } from '@red-tetris/shared'
-import { useEffect, useRef, useState } from 'react'
+import type { BonusMode, LeaderboardEntry } from '@red-tetris/shared'
+import { useEffect, useId, useRef, useState } from 'react'
 import { fetchLeaderboard } from '../net/leaderboard'
 import { PANEL_TITLE, SECONDARY_BUTTON, SMALL_HEADER_BUTTON } from '../theme/ui'
-import { FastTag } from './FastTag'
 import { formatScore } from './formatScore'
+import { ModeTabs } from './ModeTabs'
+import { MODE_TEXT } from './modeText'
 import { useModalKeys } from './useModalKeys'
 
 type LeaderboardPanelProps = {
   readonly onClose: () => void
-  readonly load?: (signal: AbortSignal) => Promise<readonly LeaderboardEntry[]>
+  readonly initialMode?: BonusMode
+  readonly load?: (mode: BonusMode, signal: AbortSignal) => Promise<readonly LeaderboardEntry[]>
 }
 
 type Scores = {
   readonly entries: readonly LeaderboardEntry[] | null
   readonly status: 'loading' | 'ready' | 'failed'
+  readonly shown: number
 }
 
 const SLIDE_MS = 250
 const PAGE_SIZE = 10
+
+const UNLOADED: Scores = { entries: null, status: 'loading', shown: PAGE_SIZE }
 
 const TOP_RANK_COLORS = ['text-[#ffd700]', 'text-[#d4d4d8]', 'text-[#e08e45]'] as const
 
@@ -40,14 +45,11 @@ function Entry({ entry, rank }: { readonly entry: LeaderboardEntry; readonly ran
         {rank}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            title={entry.playerName}
-            className="truncate font-sans text-sm font-semibold text-neutral-100"
-          >
-            {entry.playerName}
-          </span>
-          {entry.mode === 'increased_gravity' && <FastTag />}
+        <span
+          title={entry.playerName}
+          className="truncate font-sans text-sm font-semibold text-neutral-100"
+        >
+          {entry.playerName}
         </span>
         <time dateTime={entry.completedAt} className="font-sans text-xs text-neutral-400">
           {formatDate(entry.completedAt)}
@@ -60,12 +62,28 @@ function Entry({ entry, rank }: { readonly entry: LeaderboardEntry; readonly ran
   )
 }
 
-export function LeaderboardPanel({ onClose, load = fetchLeaderboard }: LeaderboardPanelProps) {
-  const [scores, setScores] = useState<Scores>({ entries: null, status: 'loading' })
-  const [attempt, setAttempt] = useState(0)
+export function LeaderboardPanel({
+  onClose,
+  initialMode = 'classic',
+  load = fetchLeaderboard,
+}: LeaderboardPanelProps) {
+  const [mode, setMode] = useState(initialMode)
+  const [scoresByMode, setScoresByMode] = useState<Readonly<Record<BonusMode, Scores>>>({
+    classic: UNLOADED,
+    increased_gravity: UNLOADED,
+    score_rush: UNLOADED,
+  })
   const [closing, setClosing] = useState(false)
-  const [shown, setShown] = useState(PAGE_SIZE)
   const list = useRef<HTMLDivElement>(null)
+  const panelId = useId()
+
+  const { entries, status, shown } = scoresByMode[mode]
+  const loading = status === 'loading'
+  const failed = status === 'failed'
+  const total = entries?.length ?? 0
+
+  const updateScores = (target: BonusMode, change: Partial<Scores>) =>
+    setScoresByMode((current) => ({ ...current, [target]: { ...current[target], ...change } }))
 
   const close = () => {
     if (prefersReducedMotion()) onClose()
@@ -80,34 +98,28 @@ export function LeaderboardPanel({ onClose, load = fetchLeaderboard }: Leaderboa
   }, [closing, onClose])
 
   useEffect(() => {
+    if (!loading) return
     const request = new AbortController()
-    load(request.signal).then(
-      (entries) => {
-        if (!request.signal.aborted) setScores({ entries, status: 'ready' })
+    load(mode, request.signal).then(
+      (loaded) => {
+        if (!request.signal.aborted) updateScores(mode, { entries: loaded, status: 'ready' })
       },
       (error: unknown) => {
         if (request.signal.aborted) return
         console.error('Could not load the leaderboard.', error)
-        setScores((current) => ({ ...current, status: 'failed' }))
+        updateScores(mode, { status: 'failed' })
       },
     )
     return () => request.abort()
-  }, [attempt, load])
-
-  const loading = scores.status === 'loading'
-  const failed = scores.status === 'failed'
+  }, [mode, loading, load])
 
   const refresh = () => {
-    if (loading) return
-    setScores((current) => ({ ...current, status: 'loading' }))
-    setAttempt((current) => current + 1)
+    if (!loading) updateScores(mode, { status: 'loading' })
   }
-
-  const total = scores.entries?.length ?? 0
 
   const showMore = () => {
     if (shown + PAGE_SIZE >= total) list.current?.focus({ preventScroll: true })
-    setShown(shown + PAGE_SIZE)
+    updateScores(mode, { shown: shown + PAGE_SIZE })
   }
 
   return (
@@ -146,48 +158,70 @@ export function LeaderboardPanel({ onClose, load = fetchLeaderboard }: Leaderboa
           </button>
         </div>
 
-        {failed && (
-          <p role="alert" className="font-sans text-sm text-crt-accent">
-            Could not load the leaderboard.
-          </p>
-        )}
-        <p role="status" className="font-sans text-sm text-neutral-400 empty:hidden">
-          {loading && 'Loading scores\u2026'}
-          {scores.status === 'ready' &&
-            scores.entries?.length === 0 &&
-            'No scores yet. Finish a round to set the first one.'}
-        </p>
+        <ModeTabs selected={mode} panelId={panelId} onSelect={setMode} />
 
-        {scores.entries !== null && scores.entries.length > 0 && (
-          <div
-            ref={list}
-            role="group"
-            aria-label="Best scores"
-            tabIndex={0}
-            className="flex min-h-0 flex-col gap-2 overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:outline-crt-accent"
+        <div
+          id={panelId}
+          role="tabpanel"
+          aria-labelledby={`${panelId}-${mode}`}
+          className="flex min-h-0 flex-1 flex-col gap-4"
+        >
+          {failed && (
+            <p role="alert" className="font-sans text-sm text-crt-accent">
+              Could not load the leaderboard.
+            </p>
+          )}
+          <p
+            role="status"
+            className="flex items-center gap-2 font-sans text-sm text-neutral-400 empty:hidden"
           >
-            <ol className="flex flex-col gap-2">
-              {scores.entries.slice(0, shown).map((entry, index) => (
-                <Entry key={index} entry={entry} rank={index + 1} />
-              ))}
-            </ol>
-            {total > shown && (
-              <button
-                type="button"
-                onClick={showMore}
-                className={`${SMALL_HEADER_BUTTON} w-full shrink-0`}
-              >
-                Show more
-              </button>
+            {loading && (
+              <>
+                <span
+                  data-testid="loading-spinner"
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0 rounded-full border-2 border-neutral-700 border-t-crt-accent motion-safe:animate-spin"
+                />
+                Loading scores{'\u2026'}
+              </>
             )}
-          </div>
-        )}
+            {status === 'ready' &&
+              total === 0 &&
+              `No ${MODE_TEXT[mode].name} scores yet. Finish a ${MODE_TEXT[mode].name} round to set the first one.`}
+          </p>
+
+          {entries !== null && total > 0 && (
+            <div
+              key={mode}
+              ref={list}
+              role="group"
+              aria-label="Best scores"
+              tabIndex={0}
+              className="flex min-h-0 flex-col gap-2 overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:outline-crt-accent"
+            >
+              <ol className="flex flex-col gap-2">
+                {entries.slice(0, shown).map((entry, index) => (
+                  <Entry key={index} entry={entry} rank={index + 1} />
+                ))}
+              </ol>
+              {total > shown && (
+                <button
+                  type="button"
+                  onClick={showMore}
+                  className={`${SMALL_HEADER_BUTTON} w-full shrink-0`}
+                >
+                  Show more
+                </button>
+              )}
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
           aria-disabled={loading}
           onClick={refresh}
-          className={`${SECONDARY_BUTTON} mt-auto shrink-0 aria-disabled:cursor-default aria-disabled:opacity-40`}
+          className={`${SECONDARY_BUTTON} shrink-0 aria-disabled:cursor-default aria-disabled:opacity-40`}
         >
           {failed ? 'Try again' : 'Refresh'}
         </button>

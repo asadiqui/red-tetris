@@ -231,6 +231,21 @@ describe('hardDrop', () => {
     expect(result.cleared).toBe(1)
     expect(boardToRows(result.board)).toEqual(['....OO....'])
   })
+
+  it('reports the cells each column passed through, from its highest cell', () => {
+    const result = hardDrop(createBoard(), { type: 'T', rotation: 0, x: 3, y: 0 })
+    expect(result.trail.toSorted((a, b) => a.x - b.x)).toEqual([
+      { x: 3, y: 1, rows: 18 },
+      { x: 4, y: 0, rows: 18 },
+      { x: 5, y: 1, rows: 18 },
+    ])
+  })
+
+  it('reports no trail for a piece that is already resting', () => {
+    const result = hardDrop(createBoard(), { type: 'O', rotation: 0, x: 3, y: 18 })
+    expect(result.trail).toEqual([])
+    expect(boardToRows(result.board)).toEqual(['....OO....', '....OO....'])
+  })
 })
 
 describe('piece functions do not mutate their inputs', () => {

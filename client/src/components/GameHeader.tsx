@@ -7,6 +7,8 @@ import { CopyButton } from './CopyButton'
 import { HowToPlay } from './HowToPlay'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { LeaveButton } from './LeaveButton'
+import { MuteButton } from './MuteButton'
+import { PauseButton } from './PauseButton'
 import { SettingsPanel } from './SettingsPanel'
 
 type GameHeaderProps = {
@@ -64,6 +66,7 @@ function RoomStatus({ room }: { readonly room: string }) {
 
 export function GameHeader({ room }: GameHeaderProps) {
   const phase = useSelector((state: RootState) => state.session.phase)
+  const mode = useSelector((state: RootState) => state.session.mode)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -113,11 +116,18 @@ export function GameHeader({ room }: GameHeaderProps) {
               <span aria-hidden="true">?</span>
             </button>
           )}
+          {inRound && <PauseButton />}
+          <MuteButton />
           {room !== null && <LeaveButton forfeits={inRound && !toppedOut} />}
         </div>
       </div>
       {helpOpen && <HowToPlay onClose={() => setHelpOpen(false)} />}
-      {leaderboardOpen && <LeaderboardPanel onClose={closeLeaderboard} />}
+      {leaderboardOpen && (
+        <LeaderboardPanel
+          onClose={closeLeaderboard}
+          initialMode={room === null ? 'classic' : mode}
+        />
+      )}
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
     </header>
   )
