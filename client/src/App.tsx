@@ -3,6 +3,7 @@ import { useSelector } from 'react-redux'
 import { Route as RouterRoute, Routes, useParams } from 'react-router'
 import { AnimatedBackground } from './components/AnimatedBackground'
 import { GameHeader } from './components/GameHeader'
+import { SoundShortcut } from './components/SoundShortcut'
 import type { ConnectRoom } from './game/roomCommands'
 import { ROUTE_USAGE, validateRouteParams } from './routing/validateRoute'
 import { InvalidUrlScreen } from './screens/InvalidUrlScreen'
@@ -57,6 +58,7 @@ function App({ connectRoom }: AppProps) {
       className="main-game isolate flex min-h-screen flex-col items-center"
     >
       <AnimatedBackground />
+      <SoundShortcut />
       <Routes>
         <RouterRoute
           path="/"

@@ -2,12 +2,11 @@ import { useCallback, useState } from 'react'
 import { useSelector } from 'react-redux'
 import type { ConnectionStatus } from '../store/actions'
 import type { RootState } from '../store/store'
-import { SMALL_HEADER_BUTTON } from '../theme/ui'
 import { CopyButton } from './CopyButton'
+import { HeaderMenu, type HeaderPanel } from './HeaderMenu'
 import { HowToPlay } from './HowToPlay'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { LeaveButton } from './LeaveButton'
-import { MuteButton } from './MuteButton'
 import { PauseButton } from './PauseButton'
 import { SettingsPanel } from './SettingsPanel'
 
@@ -33,32 +32,40 @@ const CONNECTION_TEXT: Record<ConnectionStatus, string> = {
   disconnected: 'text-neutral-400',
 }
 
-function RoomStatus({ room }: { readonly room: string }) {
+type RoomStatusProps = {
+  readonly room: string
+  readonly canCopy: boolean
+}
+
+function RoomStatus({ room, canCopy }: RoomStatusProps) {
   const connection = useSelector((state: RootState) => state.session.connection)
+  const label = CONNECTION_LABELS[connection]
 
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg border border-neutral-800 bg-black/60 px-3 py-1.5 font-sans text-sm sm:gap-3">
+    <div className="flex min-w-0 items-center gap-2 font-sans text-sm">
       <span className="flex min-w-0 text-neutral-400">
-        Room:&nbsp;
-        <span title={room} className="max-w-24 truncate font-semibold text-neutral-100 sm:max-w-48">
+        <span className="hidden md:inline">Room&nbsp;</span>
+        <span title={room} className="max-w-32 truncate font-semibold text-neutral-100 md:max-w-48">
           {room}
         </span>
       </span>
-      <CopyButton
-        text={room}
-        label={`Copy room name ${room}`}
-        className="shrink-0 whitespace-nowrap rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-crt-accent hover:text-crt-accent"
-      />
-      <span aria-hidden="true" className="h-4 w-px bg-neutral-700" />
+      {canCopy && (
+        <CopyButton
+          text={room}
+          label={`Copy room name ${room}`}
+          className="hidden shrink-0 whitespace-nowrap rounded border border-neutral-700 px-2 py-0.5 text-xs text-neutral-300 hover:border-crt-accent hover:text-crt-accent md:block"
+        />
+      )}
       <span
         data-testid="connection"
-        className={`flex items-center gap-1.5 ${CONNECTION_TEXT[connection]}`}
+        title={label}
+        className={`flex shrink-0 items-center gap-1.5 ${CONNECTION_TEXT[connection]}`}
       >
         <span
           aria-hidden="true"
           className={`h-2.5 w-2.5 rounded-full ${CONNECTION_DOT[connection]}`}
         />
-        {CONNECTION_LABELS[connection]}
+        <span className={connection === 'connected' ? 'sr-only' : ''}>{label}</span>
       </span>
     </div>
   )
@@ -68,67 +75,34 @@ export function GameHeader({ room }: GameHeaderProps) {
   const phase = useSelector((state: RootState) => state.session.phase)
   const mode = useSelector((state: RootState) => state.session.mode)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
-  const [helpOpen, setHelpOpen] = useState(false)
-  const [settingsOpen, setSettingsOpen] = useState(false)
-  const [leaderboardOpen, setLeaderboardOpen] = useState(false)
-  const closeLeaderboard = useCallback(() => setLeaderboardOpen(false), [])
+  const [openPanel, setOpenPanel] = useState<HeaderPanel | null>(null)
+  const closePanel = useCallback(() => setOpenPanel(null), [])
 
   const inRound = room !== null && phase === 'running'
 
   // Dialogs are closed during a round, so game keys never land behind one.
-  if (helpOpen && inRound) setHelpOpen(false)
-  if (settingsOpen && inRound) setSettingsOpen(false)
-  if (leaderboardOpen && inRound) setLeaderboardOpen(false)
+  if (openPanel !== null && inRound) setOpenPanel(null)
 
   return (
     <header className="relative z-50 w-full">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-end gap-3 px-4 py-3">
+      <div className="mx-auto flex min-h-14 max-w-5xl items-center justify-between gap-2 px-4 py-1.5">
         <h1 className="sr-only">Red Tetris</h1>
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-          {room !== null && <RoomStatus room={room} />}
-          {!inRound && (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => setLeaderboardOpen(true)}
-              className={`${SMALL_HEADER_BUTTON} shrink-0`}
-            >
-              Leaderboard
-            </button>
+        <div className="flex min-w-0 items-center gap-2 md:gap-3">
+          {room !== null && (
+            <>
+              <LeaveButton forfeits={inRound && !toppedOut} />
+              <span aria-hidden="true" className="h-5 w-px shrink-0 bg-neutral-700" />
+              <RoomStatus room={room} canCopy={!inRound && phase !== 'waiting'} />
+            </>
           )}
-          {!inRound && (
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              onClick={() => setSettingsOpen(true)}
-              className={`${SMALL_HEADER_BUTTON} shrink-0`}
-            >
-              Settings
-            </button>
-          )}
-          {!inRound && (
-            <button
-              type="button"
-              aria-label="How to play"
-              onClick={() => setHelpOpen(true)}
-              className={`${SMALL_HEADER_BUTTON} w-9 shrink-0 px-0 font-bold`}
-            >
-              <span aria-hidden="true">?</span>
-            </button>
-          )}
-          {inRound && <PauseButton />}
-          <MuteButton />
-          {room !== null && <LeaveButton forfeits={inRound && !toppedOut} />}
         </div>
+        {inRound ? <PauseButton /> : <HeaderMenu openPanel={openPanel} onOpen={setOpenPanel} />}
       </div>
-      {helpOpen && <HowToPlay onClose={() => setHelpOpen(false)} />}
-      {leaderboardOpen && (
-        <LeaderboardPanel
-          onClose={closeLeaderboard}
-          initialMode={room === null ? 'classic' : mode}
-        />
+      {openPanel === 'help' && <HowToPlay onClose={closePanel} />}
+      {openPanel === 'leaderboard' && (
+        <LeaderboardPanel onClose={closePanel} initialMode={room === null ? 'classic' : mode} />
       )}
-      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
+      {openPanel === 'settings' && <SettingsPanel onClose={closePanel} />}
     </header>
   )
 }

@@ -20,7 +20,7 @@ export function NextPiece({ type }: NextPieceProps) {
 
   return (
     <section className="flex flex-col items-center gap-3">
-      <h2 className="font-display text-xl font-bold text-neutral-100">Next</h2>
+      <h2 className="font-display text-sm leading-7 text-neutral-100">Next</h2>
       <div className="flex w-full justify-center rounded-lg border border-neutral-800 bg-black/50 p-3">
         <div
           data-testid="next-piece"
