@@ -127,8 +127,9 @@ export class JsonScoreStore implements ScoreStore {
 
   /** Loads the file if needed and returns a defensive copy of persisted/in-memory records. */
   async readAll(): Promise<CompletedRoundScore[]> {
-    await this.flush()
-    await this.#load()
+    const loading = this.#writeQueue.then(() => this.#load())
+    this.#writeQueue = loading.catch(() => undefined)
+    await loading
     return [...this.#entries.values()].map((entry) => ({ ...entry }))
   }
 
@@ -175,8 +176,10 @@ export class JsonScoreStore implements ScoreStore {
     }
     const data = parsed as Record<string, unknown>
     if (data.version === 1) {
+      let archivePath: string
       try {
-        await rename(this.filePath, await this.#nextArchivePath())
+        archivePath = await this.#nextArchivePath()
+        await rename(this.filePath, archivePath)
       } catch (error) {
         this.#loaded = true
         this.#persistenceDisabled = true
@@ -186,6 +189,7 @@ export class JsonScoreStore implements ScoreStore {
         )
         return
       }
+      console.info('Archived previous score file as a version 1 backup.', archivePath)
       this.#loaded = true
       return
     }

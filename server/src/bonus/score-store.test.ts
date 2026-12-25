@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   compareLeaderboardScores,
   InMemoryScoreStore,
@@ -250,9 +250,12 @@ describe('JSON completed-round score store', () => {
       entries: [{ old: 'scores are not comparable' }],
     }
     await writeFile(store.filePath, JSON.stringify(legacy), 'utf8')
+    const log = vi.spyOn(console, 'info').mockImplementation(() => {})
 
     expect(await store.readAll()).toEqual([])
     expect(JSON.parse(await readFile(join(directory!, 'scores.v1.json'), 'utf8'))).toEqual(legacy)
+    expect(log).toHaveBeenCalledOnce()
+    log.mockRestore()
     await expect(readFile(store.filePath, 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     })
