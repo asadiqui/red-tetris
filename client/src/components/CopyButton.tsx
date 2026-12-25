@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 type CopyButtonProps = {
   readonly text: string
   readonly label: string
+  readonly caption?: string
   readonly className: string
 }
 
@@ -10,7 +11,7 @@ type CopyState = 'idle' | 'copied' | 'failed'
 
 export const COPY_FEEDBACK_MS = 1500
 
-export function CopyButton({ text, label, className }: CopyButtonProps) {
+export function CopyButton({ text, label, caption = 'Copy', className }: CopyButtonProps) {
   const [copyState, setCopyState] = useState<CopyState>('idle')
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export function CopyButton({ text, label, className }: CopyButtonProps) {
     <>
       <button type="button" onClick={copy} aria-label={label} className={className}>
         <span aria-hidden="true">
-          {'\u29C9'} {feedback || 'Copy'}
+          {'\u29C9'} {feedback || caption}
         </span>
       </button>
       <span aria-live="polite" className="sr-only">

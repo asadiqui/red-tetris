@@ -110,13 +110,13 @@ describe('LobbyScreen', () => {
     })
     expect(screen.getByRole('heading', { name: 'Waiting room' })).toBeInTheDocument()
     expect(screen.getByTestId('share-code')).toHaveTextContent('red')
-    expect(screen.getByRole('button', { name: 'Copy room code red' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy code red' })).toBeInTheDocument()
     const cards = within(screen.getByRole('list', { name: 'Players' })).getAllByRole('listitem')
     expect(cards.map((card) => card.textContent)).toEqual(['AliceYouHost', 'Bob'])
     expect(cards[0]).toHaveAttribute('aria-current', 'true')
     expect(cards[1]).not.toHaveAttribute('aria-current')
-    expect(screen.getByRole('heading', { name: 'Players (2)' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(screen.getByRole('heading', { name: 'Players 2/5' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Start with 2 players' }))
     expect(room.start).toHaveBeenCalledOnce()
     expect(room.restart).not.toHaveBeenCalled()
   })
@@ -130,16 +130,52 @@ describe('LobbyScreen', () => {
         players: [bob({ host: true }), me()],
       },
     })
-    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
-    expect(screen.getByRole('status')).toHaveTextContent('Waiting for the host to start')
+    expect(screen.queryByRole('button', { name: /Start|Play solo/ })).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for Bob to start')
   })
 
   it('lets a host start alone, since solo play is allowed', () => {
     renderWithStore(<LobbyScreen commands={commands()} />, {
       session: { phase: 'waiting', room: 'solo', playerId: 'me', players: [me({ host: true })] },
     })
-    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
-    expect(screen.getByRole('heading', { name: 'Players (1)' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Play solo' })).toBeEnabled()
+    expect(screen.getByRole('heading', { name: 'Players 1/5' })).toBeInTheDocument()
+  })
+
+  it.each([
+    [1, 'Play solo', 4, '4 places left'],
+    [2, 'Start with 2 players', 3, '3 places left'],
+    [4, 'Start with 4 players', 1, '1 place left'],
+    [5, 'Start with 5 players', 0, null],
+  ])('with %i players, offers "%s" and shows %i free slots', (count, start, free, places) => {
+    const others = Array.from({ length: count - 1 }, (_, i) => member(`p${i}`, `P${i}`))
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: {
+        phase: 'waiting',
+        room: 'red',
+        playerId: 'me',
+        players: [me({ host: true }), ...others],
+      },
+    })
+    expect(screen.getByRole('button', { name: start })).toBeEnabled()
+    expect(screen.queryAllByTestId('free-slot')).toHaveLength(free)
+    expect(screen.queryByTestId('places-left')?.textContent ?? null).toBe(places)
+  })
+
+  it('names the host generically while none is known', () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { phase: 'waiting', room: 'red', playerId: 'me', players: [me()] },
+    })
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for the host to start')
+  })
+
+  it('copies the room code', async () => {
+    renderWithStore(<LobbyScreen commands={commands()} />, {
+      session: { phase: 'waiting', room: 'Red Room/42', playerId: 'me', players: [me()] },
+    })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Copy code Red Room/42' }))
+    expect(await navigator.clipboard.readText()).toBe('Red Room/42')
   })
 
   it('keeps the full name of a long player name in a tooltip', () => {

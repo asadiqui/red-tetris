@@ -92,7 +92,7 @@ export function GameHeader({ room }: GameHeaderProps) {
             <>
               <LeaveButton forfeits={inRound && !toppedOut} />
               <span aria-hidden="true" className="h-5 w-px shrink-0 bg-neutral-700" />
-              <RoomStatus room={room} canCopy={!inRound} />
+              <RoomStatus room={room} canCopy={!inRound && phase !== 'waiting'} />
             </>
           )}
         </div>

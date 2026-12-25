@@ -182,7 +182,7 @@ describe('App screens', () => {
   it('passes the connection commands to the host buttons', async () => {
     const { connect, connection } = fakeConnect()
     renderAt('/red/alice', connect, inPhase('waiting'))
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Play solo' }))
     expect(connection.commands.start).toHaveBeenCalledOnce()
   })
 
@@ -193,7 +193,7 @@ describe('App screens', () => {
     )
     expect(screen.getByRole('heading', { name: 'Waiting room' })).toBeInTheDocument()
     expect(screen.getByTestId('share-code')).toHaveTextContent('solo')
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Play solo' }))
     await act(async () => {})
     expect(store.getState().session.phase).toBe('running')
     expect(screen.getByTestId('board').querySelectorAll('[data-cell="O"]')).toHaveLength(4)

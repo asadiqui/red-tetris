@@ -75,7 +75,7 @@ describe('GameHeader', () => {
   )
 
   it.each([
-    ['waiting', true],
+    ['waiting', false],
     ['running', false],
     ['over', true],
   ] as const)('in phase %s, offers to copy the room name: %s', (phase, offered) => {
@@ -90,6 +90,7 @@ describe('GameHeader', () => {
       'over',
       ['Leave', 'Copy room name red', 'Menu', 'Leaderboard', 'How to play', 'Settings'],
     ],
+    ['red', 'waiting', ['Leave', 'Menu', 'Leaderboard', 'How to play', 'Settings']],
     ['red', 'running', ['Leave']],
   ] as const)('for room %s in phase %s, the buttons are in order', (room, phase, names) => {
     renderHeader(room, { phase })
