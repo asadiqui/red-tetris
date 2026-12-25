@@ -38,14 +38,14 @@ describe('GameHeader', () => {
 
   it('hides the room, connection and Leave on pages without a room', () => {
     renderHeader(null)
-    expect(screen.queryByText(/Room:/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Room/)).not.toBeInTheDocument()
     expect(screen.queryByTestId('connection')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /copy/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument()
   })
 
   it('shows the room name exactly as given, with a copy button', () => {
-    renderHeader('Red Room/42')
+    renderHeader('Red Room/42', { phase: 'over' })
     expect(screen.getByText('Red Room/42')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Copy room name Red Room/42' })).toBeInTheDocument()
   })
@@ -63,6 +63,40 @@ describe('GameHeader', () => {
   ] as const)('labels a %s connection as %s', (connection, label) => {
     renderHeader('red', { connection })
     expect(screen.getByTestId('connection')).toHaveTextContent(label)
+  })
+
+  it.each(['connected', 'connecting', 'disconnected'] as const)(
+    'spells out the connection only when it is not live: %s',
+    (connection) => {
+      renderHeader('red', { connection })
+      const label = screen.getByTestId('connection').lastElementChild
+      expect(label?.classList.contains('sr-only')).toBe(connection === 'connected')
+    },
+  )
+
+  it.each([
+    ['waiting', false],
+    ['running', false],
+    ['over', true],
+  ] as const)('in phase %s, offers to copy the room name: %s', (phase, offered) => {
+    renderHeader('red', { phase })
+    expect(screen.queryByRole('button', { name: /copy/i }) !== null).toBe(offered)
+  })
+
+  it.each([
+    [null, 'idle', ['Menu', 'Leaderboard', 'How to play', 'Settings']],
+    [
+      'red',
+      'over',
+      ['Leave', 'Copy room name red', 'Menu', 'Leaderboard', 'How to play', 'Settings'],
+    ],
+    ['red', 'waiting', ['Leave', 'Menu', 'Leaderboard', 'How to play', 'Settings']],
+    ['red', 'running', ['Leave']],
+  ] as const)('for room %s in phase %s, the buttons are in order', (room, phase, names) => {
+    renderHeader(room, { phase })
+    const buttons = screen.getAllByRole('button')
+    expect(buttons).toHaveLength(names.length)
+    names.forEach((name, index) => expect(buttons[index]).toHaveAccessibleName(name))
   })
 
   describe('outside a round', () => {

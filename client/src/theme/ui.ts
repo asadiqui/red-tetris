@@ -1,8 +1,7 @@
 export const PANEL =
   'rounded-lg border border-crt-line/70 bg-neutral-950/85 shadow-[0_0_24px_rgba(255,77,61,0.18)] backdrop-blur-sm'
 
-export const PANEL_TITLE =
-  'font-display text-lg font-black uppercase italic tracking-wide text-crt-accent'
+export const PANEL_TITLE = 'font-display text-[0.8125rem] leading-7 uppercase text-crt-accent'
 
 const BUTTON_BASE =
   'rounded-md px-4 py-2 font-sans text-sm font-bold uppercase tracking-wide transition-colors disabled:cursor-not-allowed disabled:opacity-40'
@@ -16,3 +15,6 @@ export const TEXT_INPUT =
 
 export const SMALL_HEADER_BUTTON =
   'flex h-9 items-center justify-center rounded-lg border border-neutral-800 bg-black/60 px-3 font-sans text-sm text-neutral-300 hover:border-crt-accent hover:text-crt-accent'
+
+export const NAV_BUTTON =
+  'flex h-11 items-center justify-center gap-2 rounded-lg px-3 font-sans text-sm whitespace-nowrap text-neutral-300 transition-colors hover:bg-crt-accent/10 hover:text-crt-accent focus-visible:outline-2 focus-visible:outline-crt-accent aria-expanded:text-crt-accent md:h-9'

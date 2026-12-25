@@ -145,7 +145,7 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
       </div>
 
       <CyberFrame className="w-full" innerClassName="flex flex-col gap-6 p-6 sm:p-8">
-        <h2 className="flex items-center gap-3 font-display text-3xl font-black uppercase italic tracking-wide text-neutral-100">
+        <h2 className="flex items-center gap-3 font-display text-xl leading-9 uppercase text-neutral-100">
           Play
         </h2>
         <div

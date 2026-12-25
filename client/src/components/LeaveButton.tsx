@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent } from 'react'
 import { useNavigate } from 'react-router'
-import { SMALL_HEADER_BUTTON } from '../theme/ui'
+import { NAV_BUTTON } from '../theme/ui'
 
 type LeaveButtonProps = {
   readonly forfeits: boolean
@@ -32,10 +32,16 @@ export function LeaveButton({ forfeits }: LeaveButtonProps) {
   return (
     <button
       type="button"
+      title={armed ? undefined : 'Leave the room'}
       onClick={onClick}
-      className={`${SMALL_HEADER_BUTTON} shrink-0 whitespace-nowrap ${armed ? 'border-crt-accent bg-crt-accent/15 text-crt-accent' : ''}`}
+      className={`${NAV_BUTTON} min-w-11 shrink-0 ${armed ? 'bg-crt-accent/15 text-crt-accent' : ''}`}
     >
-      {armed ? 'Leave and forfeit?' : 'Leave'}
+      <span aria-hidden="true" className="text-lg leading-none">
+        {'\u2190'}
+      </span>
+      <span className={armed ? '' : 'sr-only md:not-sr-only'}>
+        {armed ? 'Leave and forfeit?' : 'Leave'}
+      </span>
     </button>
   )
 }

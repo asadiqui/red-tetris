@@ -103,7 +103,7 @@ describe('App routing', () => {
 
   it('shows the room from the address in the header', () => {
     renderAt('/Red%20Room/alice', fakeConnect().connect)
-    expect(screen.getByRole('banner')).toHaveTextContent('Room: Red Room')
+    expect(screen.getByRole('banner')).toHaveTextContent('Room Red Room')
   })
 
   it.each([
@@ -111,7 +111,7 @@ describe('App routing', () => {
     ['an invalid room route', '/red/al%0Aice'],
   ])('shows no room in the header on %s, even with a room left in the store', (_label, path) => {
     renderAt(path, fakeConnect().connect, { session: { room: 'old-room' } })
-    expect(screen.getByRole('banner')).not.toHaveTextContent('Room:')
+    expect(screen.getByRole('banner')).not.toHaveTextContent('Room')
     expect(screen.getByRole('banner')).not.toHaveTextContent('old-room')
   })
 
@@ -182,7 +182,7 @@ describe('App screens', () => {
   it('passes the connection commands to the host buttons', async () => {
     const { connect, connection } = fakeConnect()
     renderAt('/red/alice', connect, inPhase('waiting'))
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Play solo' }))
     expect(connection.commands.start).toHaveBeenCalledOnce()
   })
 
@@ -193,7 +193,7 @@ describe('App screens', () => {
     )
     expect(screen.getByRole('heading', { name: 'Waiting room' })).toBeInTheDocument()
     expect(screen.getByTestId('share-code')).toHaveTextContent('solo')
-    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Play solo' }))
     await act(async () => {})
     expect(store.getState().session.phase).toBe('running')
     expect(screen.getByTestId('board').querySelectorAll('[data-cell="O"]')).toHaveLength(4)

@@ -36,12 +36,10 @@ describe('Arena', () => {
     expect({ left: namesOn('left'), right: namesOn('right') }).toEqual({ left, right })
   })
 
-  it('says solo, with no opponent lists, when nobody else plays', () => {
+  it('shows only the board and the next piece when nobody else plays', () => {
     renderArena(0)
-    expect(
-      within(screen.getByRole('region', { name: 'Opponents' })).getByText('Playing solo'),
-    ).toBeInTheDocument()
-    expect(screen.queryAllByTestId('opponent')).toHaveLength(0)
+    expect(screen.getByTestId('arena').children).toHaveLength(2)
+    expect(screen.queryByRole('region', { name: /Opponents/ })).not.toBeInTheDocument()
   })
 
   it('shows the board and the next piece', () => {

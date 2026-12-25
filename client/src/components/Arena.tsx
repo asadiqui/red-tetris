@@ -48,21 +48,13 @@ export function Arena({ board, next, score, opponents, roundRunning }: ArenaProp
           )}
         </div>
       )}
-      {opponents.length === 0 ? (
-        <CyberFrame size="small" className={`${SIDE_PANEL} ${SIDE_AREA.left}`} innerClassName="p-4">
-          <section aria-label="Opponents">
-            <p className="font-sans text-sm text-neutral-400">Playing solo</p>
-          </section>
-        </CyberFrame>
-      ) : (
-        (['left', 'right'] as const).map(
-          (side) =>
-            sides[side].length > 0 && (
-              <div key={side} className={`${SIDE_PANEL} ${SIDE_AREA[side]}`}>
-                <OpponentList side={side} opponents={sides[side]} roundRunning={roundRunning} />
-              </div>
-            ),
-        )
+      {(['left', 'right'] as const).map(
+        (side) =>
+          sides[side].length > 0 && (
+            <div key={side} className={`${SIDE_PANEL} ${SIDE_AREA[side]}`}>
+              <OpponentList side={side} opponents={sides[side]} roundRunning={roundRunning} />
+            </div>
+          ),
       )}
     </div>
   )

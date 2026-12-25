@@ -51,7 +51,7 @@ describe('LeaveButton', () => {
     act(() => vi.advanceTimersByTime(LEAVE_CONFIRM_MS - 1))
     expect(leave()).toHaveTextContent('Leave and forfeit?')
     act(() => vi.advanceTimersByTime(1))
-    expect(leave()).toHaveTextContent(/^Leave$/)
+    expect(leave()).toHaveAccessibleName('Leave')
 
     // A single click after the window only arms it again.
     fireEvent.click(leave())
@@ -72,6 +72,6 @@ describe('LeaveButton', () => {
       </MemoryRouter>,
     )
 
-    expect(leave()).toHaveTextContent(/^Leave$/)
+    expect(leave()).toHaveAccessibleName('Leave')
   })
 })
