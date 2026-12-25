@@ -17,8 +17,6 @@ import type {
   RoomModeData,
   RoomSetModePayload,
   ScoreUpdatedPayload,
-  SoftDropData,
-  SoftDropPayload,
 } from '../src/index.ts'
 
 const roundId = 'round-7'
@@ -116,18 +114,6 @@ export const scoreUpdated = {
   totalScore: 140,
 } satisfies ScoreUpdatedPayload
 export const typedScoreNotification: Parameters<BonusServerToClientEvents['score:updated']>[0] = scoreUpdated
-
-// One successful soft-drop cell awards one unscaled point.
-export const softDropPayload = {
-  requestId: 'soft-request-1',
-  roundId,
-  eventId: 'soft-event-1',
-} satisfies SoftDropPayload
-export const softDropAck = {
-  ok: true,
-  data: { scoreAwarded: 1, totalScore: 141 },
-} satisfies Ack<SoftDropData>
-export const typedSoftDropCommand: Parameters<BonusClientToServerEvents['game:softDrop']>[0] = softDropPayload
 
 // A Score Rush round with two or more players ends with the highest score as winner.
 export const highestScoreGameOver = {

@@ -9,8 +9,6 @@ import type {
   LeaderboardEntry,
   RoomSetModePayload,
   ScoreUpdatedPayload,
-  SoftDropData,
-  SoftDropPayload,
 } from '../src/index.ts'
 
 // @ts-expect-error unsupported modes are not part of the shared contract
@@ -27,12 +25,6 @@ const missingScoreFields: BonusLinesClearedData = { penaltyCount: 1 }
 
 // @ts-expect-error score notifications require round identity and both score values
 const incompleteScoreUpdate: ScoreUpdatedPayload = { playerId: 'p-1', playerName: 'Alice', roundId: 'r-1' }
-
-// @ts-expect-error soft-drop commands require both round and event identity
-const incompleteSoftDrop: SoftDropPayload = { requestId: 'soft-1', roundId: 'r-1' }
-
-// @ts-expect-error a soft-drop acknowledgement always awards exactly one point
-const invalidSoftDropAward: SoftDropData = { scoreAwarded: 2, totalScore: 20 }
 
 const invalidLeaderboardMode: LeaderboardEntry = {
   playerName: 'Alice',
@@ -60,8 +52,6 @@ void missingMode
 void missingRoundMode
 void missingScoreFields
 void incompleteScoreUpdate
-void incompleteSoftDrop
-void invalidSoftDropAward
 void invalidLeaderboardMode
 void highestScoreWithoutWinner
 void mandatoryHighestScore

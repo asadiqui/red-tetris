@@ -536,7 +536,7 @@ describe('room mode', () => {
     expect(screen.queryByRole('radio')).toBeNull()
   })
 
-  it('shows the Score Rush tag and level in every round mode', () => {
+  it('shows the Score Rush tag and level only in Score Rush', () => {
     const source = createLocalPieceSource(alwaysPick('T'))
     const { store } = renderWithStore(<PlayingScreen pieceSource={source} />, {
       session: {
@@ -555,9 +555,7 @@ describe('room mode', () => {
     act(() => {
       store.dispatch(modeChanged({ mode: FAST }))
     })
-    expect(screen.getByRole('region', { name: 'Your level' })).toHaveTextContent(
-      'Level 36 lines to next',
-    )
+    expect(screen.queryByRole('region', { name: 'Your level' })).toBeNull()
   })
 
   it('lists the Score Rush winner first on a tie, with a Winner tag', () => {

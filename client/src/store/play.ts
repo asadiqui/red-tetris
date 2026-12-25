@@ -26,7 +26,6 @@ import {
   roundStarted,
   spawnNext,
   spectrumPublished,
-  softDropRequested,
   ticked,
 } from './actions'
 
@@ -44,7 +43,6 @@ export type PlayState = {
   readonly nextRequestIndex: number
   readonly pendingPenalty: number
   readonly spectrumSequence: number
-  readonly softDropCells: number
   readonly lastCleared: number
   readonly acceptedLines: number
   readonly lastHardDrop: HardDrop | null
@@ -63,7 +61,6 @@ export const initialPlayState: PlayState = {
   nextRequestIndex: 0,
   pendingPenalty: 0,
   spectrumSequence: 0,
-  softDropCells: 0,
   lastCleared: 0,
   acceptedLines: 0,
   lastHardDrop: null,
@@ -166,17 +163,11 @@ export const playReducer = (
   if (movedLeft.match(action)) return applyMove(state, tryMove(state.board, state.piece, -1, 0))
   if (movedRight.match(action)) return applyMove(state, tryMove(state.board, state.piece, 1, 0))
   if (rotated.match(action)) return applyMove(state, tryRotate(state.board, state.piece))
-  if (ticked.match(action) || softDropRequested.match(action)) {
-    const isSoftDrop = softDropRequested.match(action)
+  if (ticked.match(action)) {
     const result = tick(state.board, state.piece, state.grounded)
-    if (result.locked) return locked(state, result.board, result.cleared)
-    const movedDown = result.piece.y === state.piece.y + 1
-    return {
-      ...state,
-      piece: result.piece,
-      grounded: result.grounded,
-      softDropCells: state.softDropCells + (isSoftDrop && movedDown ? 1 : 0),
-    }
+    return result.locked
+      ? locked(state, result.board, result.cleared)
+      : { ...state, piece: result.piece, grounded: result.grounded }
   }
   if (hardDropped.match(action)) {
     const result = hardDrop(state.board, state.piece)

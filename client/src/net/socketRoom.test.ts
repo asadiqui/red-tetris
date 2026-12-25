@@ -3,14 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PIECE_BATCH_SIZE, REFILL_THRESHOLD } from '../game/constants'
 import { createGameController } from '../game/controller'
 import { levelAt, tickIntervalFor } from '../game/level'
-import {
-  hardDropped,
-  movedLeft,
-  movedRight,
-  piecesReceived,
-  softDropRequested,
-  spawnNext,
-} from '../store/actions'
+import { hardDropped, movedLeft, movedRight, piecesReceived, spawnNext } from '../store/actions'
 import { selectIsPlaying } from '../store/selectors'
 import { makeStore } from '../store/store'
 import { createFakeSocket, flush, type FakeSocket } from '../test/fakeSocket'
@@ -613,21 +606,6 @@ describe('createSocketRoom: reports to the server', () => {
     const context = await playing()
     drop(context)
     expect(context.socket().sentOf('game:linesCleared')).toHaveLength(0)
-  })
-
-  it('reports one successfully soft-dropped cell and records the acknowledged score', async () => {
-    const context = await playing()
-    context.store.dispatch(spawnNext())
-    context.store.dispatch(softDropRequested())
-    const command = context.socket().last('game:softDrop')
-    expect(command.payload).toEqual({
-      requestId: expect.any(String),
-      roundId: 'r1',
-      eventId: expect.any(String),
-    })
-    command.answer({ ok: true, data: { scoreAwarded: 1, totalScore: 1 } })
-    await flush()
-    expect(context.store.getState().session.players[0]?.score).toBe(1)
   })
 
   it('reports a top-out once, with an event ID', async () => {

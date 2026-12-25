@@ -1,6 +1,6 @@
 # Red Tetris Bonus Contract Decisions
 
-**Status: the original bonus rules were accepted by both teammates in PR #33. The image-scoring amendment dated 2026-12-25 is included in the current implementation PR for teammate review.** The wire contract is recorded in the bonus-only section of `docs/protocol.md`; this document retains the rationale and detailed fixtures. Mandatory protocol sections 1–8 remain unchanged. Implement bonus behavior only in its planned steps and keep classic defaults intact.
+**Status: the original bonus rules were accepted by both teammates in PR #33. Scoring and mode decisions were refined in PR #53 and recorded in section 9 of `docs/protocol.md`.** This document retains the earlier rationale and examples; where they differ from the protocol, the protocol wins. Mandatory protocol sections 1–8 remain unchanged.
 
 ## Sources and boundaries
 
@@ -13,11 +13,11 @@
 
 ### Score rules and trust
 
-- Award line clears 40/100/300/1200 points for one/two/three/four lines, multiplied by level + 1. Each player gains one level for every 10 accepted lines in every mode. The awarded clear uses the level before that clear. A successful soft-drop cell awards 1 point without a level multiplier.
-- The server calculates line-clear awards and running totals from validated `game:linesCleared` reports. The client reports one `game:softDrop` command only after a soft-drop input actually moves the piece down one cell. Gravity, blocked soft drops, locks, and hard drops award no soft-drop points. The client never submits a score total.
-- The server follows the existing trust model: it validates soft-drop event membership, round, phase, active player, and event IDs, but does not simulate the board to prove the reported cell movement. Scores are casual and unverified.
+- Award line clears 40/100/300/1200 points for one/two/three/four lines. Only Score Rush multiplies the award by level + 1; the other modes always use level 0. Score each clear at the player's level before that clear. Soft-drop points are deliberately excluded, as agreed in PR #53.
+- The server calculates line-clear awards and running totals from validated `game:linesCleared` reports. The client never submits a score total.
+- The server follows the existing trust model for client-reported line clears. Scores are casual and unverified.
 - An accepted `eventId` awards points once. A retry with the same request/event ID replays the existing acknowledgement and does not award again. A new event ID is a new score event.
-- Reset score and the per-player level line count to zero when a round starts or restarts. A line-clear acknowledgement preserves `penaltyCount` and adds `scoreAwarded` and `totalScore`; a soft-drop acknowledgement returns `scoreAwarded: 1` and `totalScore`. Both accepted event types emit `score:updated` to the room with `{ roundId, playerId, playerName, scoreAwarded, totalScore }`.
+- Reset score and the per-player level line count to zero when a round starts or restarts. A line-clear acknowledgement preserves `penaltyCount` and adds `scoreAwarded` and `totalScore`; each accepted clear emits `score:updated` to the room with `{ roundId, playerId, playerName, scoreAwarded, totalScore }`.
 - Rejected events (wrong room/round/phase, inactive player, malformed payload, or invalid line count) do not change score or emit score notifications.
 
 ### Identity and persistence
@@ -127,16 +127,6 @@ Every room member, including the sender, receives:
 { "roundId": "round-7", "playerId": "player-2", "playerName": "Bob", "scoreAwarded": 100, "totalScore": 140 }
 ```
 
-One successful soft-drop cell uses the bonus-only `game:softDrop` command and receives one unscaled point:
-
-```json
-{ "requestId": "soft-request-1", "eventId": "soft-event-1", "roundId": "round-7" }
-```
-
-```json
-{ "ok": true, "data": { "scoreAwarded": 1, "totalScore": 141 } }
-```
-
 The same accepted event ID and identical request replay the acknowledgement above and do not produce another score change. A `count: 5` payload keeps the mandatory `{ "ok": false, "error": { "code": "INVALID_LINE_COUNT", "message": "..." } }` envelope; it leaves scores unchanged and emits no score event.
 
 A host may select a mode in the lobby:
@@ -162,11 +152,11 @@ The earlier equal score ranks first. Two records may have the same `playerName`;
 
 Invalid limit examples are `0`, `51`, `-1`, `abc`, `1.5`, and the empty string. `?limit=1&limit=2` is also rejected with HTTP 400 `BAD_REQUEST`; the server must not silently use the first or last value. Storage failures return HTTP 500 `INTERNAL_ERROR` with the generic message `Unable to read the leaderboard.`
 
-The compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, line-clear and soft-drop score payloads, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests.
+The compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected type shapes are in `shared/fixtures/bonus.negative.ts`. Together they cover mode selection and room relay shapes, mode in join/start data, line-clear score payloads, preservation/replay of the penalty and score acknowledgement fields, score notifications, malformed line-count rejection, leaderboard empty/sorted results, and query limit boundaries. Runtime validations (including query parsing, numeric ranges, host/phase authorization, idempotency, persistence and room isolation) remain implementation tests.
 
 ## Agreed contract fixtures
 
-1. **Scoring:** at level 0, clear counts 1, 2, 3, and 4 award 40, 100, 300, and 1200 respectively; in every mode, each player's line-clear level multiplies awards by level + 1, using the level before the clear; each successfully soft-dropped cell awards 1 unscaled point. Existing line-clear penalties are unchanged.
+1. **Scoring:** at level 0, clear counts 1, 2, 3, and 4 award 40, 100, 300, and 1200 respectively. Only Score Rush multiplies awards by level + 1, using the level before the clear. Soft drops do not add points. Existing line-clear penalties are unchanged.
 2. **Invalid clear and duplicate:** malformed/out-of-range counts change no score; repeating an accepted event ID leaves the score unchanged and replays its original result.
 3. **Two separate players with the same display name:** separate `(roundId, playerId)` records are written; both show the name as an unverified label.
 4. **Leaderboard:** `GET /leaderboard.json` with an empty store returns an empty list; equal scores sort by earlier completion then stable IDs; `limit` values `0`, `51`, `-1`, `abc`, `1.5`, and empty reject; repeated `limit` values reject instead of selecting one; requested limits are bounded; storage read failure returns a typed generic server error; the one-segment route does not consume a valid game URL.
@@ -175,7 +165,7 @@ The compile-time examples are in `shared/fixtures/bonus.fixtures.ts`; rejected t
 
 ## Decisions recorded after review
 
-- The earlier 100/300/500/800 table was superseded by the image scoring system on 2026-12-25: 40/100/300/1200 multiplied by each player's level + 1 in every mode, plus 1 point per successfully soft-dropped cell. Soft-drop reports use the same client-report trust boundary as line clears.
+- The earlier 100/300/500/800 table was superseded by the Nintendo table in PR #53: 40/100/300/1200, multiplied by level + 1 in Score Rush only. PR #53 explicitly excludes soft-drop points.
 - Teammate B agreed to the score acknowledgement retaining `penaltyCount` and adding `scoreAwarded` and `totalScore`, with `score:updated` sent to every room member. The leaderboard order is score descending, `completedAt` ascending, `roundId` ascending, then `playerId` ascending; `limit` is 1–50, default 10.
 - Teammate B agreed to `increased_gravity` at 250 ms as the only first bonus mode, with `classic` as default.
 - Teammate B agreed to local JSON persistence with no authentication or multi-process guarantees. It survives a process restart only when the configured file remains on the same durable filesystem. It will not survive replacement by a fresh ephemeral container unless deployment mounts persistent storage at the configured path; this project does not assume such a volume exists.

@@ -100,17 +100,6 @@ export const createSocketRoom =
               recordOwnScore(ack, roundId)
             }, onSendRejected)
           return
-        case 'softDrop':
-          sender
-            .send('game:softDrop', {
-              roundId,
-              eventId: `soft-${nextEventNumber++}`,
-            })
-            .then((ack) => {
-              reportUnexpectedFailure(ack)
-              recordOwnScore(ack, roundId)
-            }, onSendRejected)
-          return
         case 'topOut':
           sender
             .send('player:topOut', { roundId, eventId: `topout-${nextEventNumber++}` })

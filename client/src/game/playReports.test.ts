@@ -7,7 +7,6 @@ import {
   piecesReceived,
   roundStarted,
   spawnNext,
-  softDropRequested,
   spectrumPublished,
   ticked,
 } from '../store/actions'
@@ -87,14 +86,6 @@ describe('playReports', () => {
     expect(reportsFor(state, ticked())).toEqual([])
     const locked = playReducer(state, hardDropped())
     expect(reportsFor(locked, spawnNext())).toEqual([])
-  })
-
-  it('reports one soft-drop cell only when the soft-drop input moves the piece down', () => {
-    const state = falling()
-    expect(reportsFor(state, softDropRequested())).toEqual([{ kind: 'softDrop' }])
-
-    const grounded = { ...state, grounded: true, piece: { ...state.piece!, y: 18 } }
-    expect(reportsFor(grounded, softDropRequested())).toEqual([{ kind: 'spectrum' }])
   })
 
   it('reports nothing when a penalty is only queued', () => {

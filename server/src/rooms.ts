@@ -14,13 +14,13 @@ import type {
   PieceRequestData,
   PieceType,
   Spectrum,
-  SoftDropData,
 } from '@red-tetris/shared'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
 import type { CompletedRoundScore, ScoreStore } from './bonus/score-store.js'
+import { scoreAwardForClear } from './bonus/scoring.js'
 
 export type RuntimeClientEvents = BonusClientToServerEvents
 export type RuntimeServerEvents = BonusServerToClientEvents
@@ -28,9 +28,8 @@ type ServerSocket = Socket<RuntimeClientEvents, RuntimeServerEvents>
 type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 type AcceptedLineClear = { result: BonusLinesClearedData }
-type AcceptedSoftDrop = { result: SoftDropData }
 type PlayerRoundScore = { playerId: string; playerName: string; score: number; linesCleared: number }
-type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; softDropEvents: Map<string, Map<string, AcceptedSoftDrop>>; persisted: boolean }
+type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
 
 export type PieceTypePicker = () => PieceType
 
@@ -42,7 +41,6 @@ export const MAX_CACHED_COMMANDS_PER_SOCKET = 16_384
 export const MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND = 4096
 const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 const roundScores = new WeakMap<Game, RoundScoreState>()
-const SCORE_AWARDS: Readonly<Record<1 | 2 | 3 | 4, number>> = { 1: 40, 2: 100, 3: 300, 4: 1200 }
 
 function randomPieceType(): PieceType {
   return PIECE_TYPES[randomInt(PIECE_TYPES.length)]
@@ -380,8 +378,7 @@ export function registerRoomHandlers(
         const penaltyCount = Math.max(0, count - 1)
         const playerScore = scoreState.players.get(player.playerId)
         if (!playerScore) throw new DomainError('BAD_REQUEST', 'Player was not part of this round')
-        const level = Math.floor(playerScore.linesCleared / 10)
-        const scoreAwarded = SCORE_AWARDS[count] * (level + 1)
+        const scoreAwarded = scoreAwardForClear(count, playerScore.linesCleared, scoreState.mode)
         playerScore.score += scoreAwarded
         playerScore.linesCleared += count
         const result = { penaltyCount, scoreAwarded, totalScore: playerScore.score }
@@ -403,45 +400,6 @@ export function registerRoomHandlers(
           playerId: player.playerId,
           playerName: player.playerName,
           scoreAwarded,
-          totalScore: playerScore.score,
-        })
-        return { ok: true, data: result }
-      })
-    })
-
-    socket.on('game:softDrop', (payload, ack) => {
-      runCommand('game:softDrop', payload, ack, async () => {
-        const membership = memberships.get(socket.id)
-        if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
-        const { game, player } = membership
-        validateOpaqueId(payload.roundId, 'roundId')
-        validateOpaqueId(payload.eventId, 'eventId')
-        const scoreState = roundScores.get(game)
-        const playerEvents = scoreState?.roundId === payload.roundId
-          ? scoreState.softDropEvents.get(player.playerId) ?? new Map<string, AcceptedSoftDrop>()
-          : undefined
-        if (game.phase !== 'running' || game.roundId === null) {
-          const previous = game.roundId === payload.roundId ? playerEvents?.get(payload.eventId) : undefined
-          if (previous) return { ok: true, data: previous.result }
-          throw new DomainError('GAME_NOT_RUNNING', 'Soft drops can only be reported during a running round')
-        }
-        if (game.roundId !== payload.roundId || !scoreState || !playerEvents) {
-          throw new DomainError('ROUND_MISMATCH', 'Soft drop belongs to a different round')
-        }
-        const previous = playerEvents.get(payload.eventId)
-        if (previous) return { ok: true, data: previous.result }
-        if (!player.active) throw new DomainError('PLAYER_NOT_ACTIVE', 'Eliminated players cannot report soft drops')
-        const playerScore = scoreState.players.get(player.playerId)
-        if (!playerScore) throw new DomainError('BAD_REQUEST', 'Player was not part of this round')
-        playerScore.score += 1
-        const result: SoftDropData = { scoreAwarded: 1, totalScore: playerScore.score }
-        playerEvents.set(payload.eventId, { result })
-        scoreState.softDropEvents.set(player.playerId, playerEvents)
-        io.to(transportRoom(game.room)).emit('score:updated', {
-          roundId: payload.roundId,
-          playerId: player.playerId,
-          playerName: player.playerName,
-          scoreAwarded: 1,
           totalScore: playerScore.score,
         })
         return { ok: true, data: result }
@@ -518,7 +476,6 @@ function beginScoreRound(game: Game): void {
       linesCleared: 0,
     }])),
     events: new Map(),
-    softDropEvents: new Map(),
     persisted: false,
   })
 }
