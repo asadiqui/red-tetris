@@ -16,3 +16,6 @@ export const TEXT_INPUT =
 
 export const SMALL_HEADER_BUTTON =
   'flex h-9 items-center justify-center rounded-lg border border-neutral-800 bg-black/60 px-3 font-sans text-sm text-neutral-300 hover:border-crt-accent hover:text-crt-accent'
+
+export const NAV_BUTTON =
+  'flex h-11 items-center justify-center gap-2 rounded-lg px-3 font-sans text-sm whitespace-nowrap text-neutral-300 transition-colors hover:bg-crt-accent/10 hover:text-crt-accent focus-visible:outline-2 focus-visible:outline-crt-accent aria-expanded:text-crt-accent md:h-9'

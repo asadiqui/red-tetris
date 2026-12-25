@@ -61,19 +61,37 @@ describe('SettingsPanel', () => {
 
   it('sets the volume with one labelled slider', () => {
     const { store } = renderPanel()
-    const slider = screen.getByRole('slider', { name: /Sound volume/ })
+    const slider = screen.getByRole('slider', { name: /Volume/ })
     expect(slider).toHaveValue('50')
     fireEvent.change(slider, { target: { value: '80' } })
     expect(store.getState().settings.volume).toBe(80)
     expect(slider).toHaveAttribute('aria-valuetext', '80%')
   })
 
+  it('turns the sound off and on with a switch, keeping the volume', async () => {
+    const { store } = renderPanel()
+    const sound = screen.getByRole('switch', { name: 'Sound' })
+    expect(sound).toBeChecked()
+    await userEvent.click(sound)
+    expect(sound).not.toBeChecked()
+    expect(store.getState().settings).toMatchObject({ muted: true, volume: 50 })
+    await userEvent.click(sound)
+    expect(sound).toBeChecked()
+    expect(store.getState().settings).toMatchObject({ muted: false, volume: 50 })
+  })
+
+  it('mentions the M key', () => {
+    renderPanel()
+    expect(screen.getByRole('group', { name: 'Sound' })).toHaveTextContent('Press M')
+  })
+
   it('says the sound is muted at volume 0', () => {
     const { store } = renderPanel()
-    const slider = screen.getByRole('slider', { name: /Sound volume/ })
+    const slider = screen.getByRole('slider', { name: /Volume/ })
     fireEvent.change(slider, { target: { value: '0' } })
     expect(store.getState().settings.muted).toBe(true)
     expect(slider).toHaveAttribute('aria-valuetext', 'Muted')
+    expect(screen.getByRole('switch', { name: 'Sound' })).not.toBeChecked()
   })
 
   it('closes with the Close button, Escape or a click outside, not a click inside', async () => {
@@ -91,6 +109,8 @@ describe('SettingsPanel', () => {
     renderPanel('vivid')
     expect(radio(/Vivid/)).toHaveFocus()
     await userEvent.tab()
+    expect(screen.getByRole('switch')).toHaveFocus()
+    await userEvent.tab()
     expect(screen.getByRole('slider')).toHaveFocus()
     await userEvent.tab()
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
@@ -100,6 +120,8 @@ describe('SettingsPanel', () => {
     expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus()
     await userEvent.tab({ shift: true })
     expect(screen.getByRole('slider')).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    expect(screen.getByRole('switch')).toHaveFocus()
     await userEvent.tab({ shift: true })
     expect(radio(/Vivid/)).toHaveFocus()
   })

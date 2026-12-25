@@ -8,13 +8,13 @@
 
 ## Header
 
-`GameHeader` has no logo (the landing page shows the logo and wordmark); its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). On room pages it shows the room chip (name, copy, connection state) and Leave. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
+`GameHeader` has no logo (the landing page shows the logo and wordmark); its only heading is a visually hidden `<h1>Red Tetris</h1>` (the landing page shows the visible wordmark). The left side says where you are: on room pages Leave, then the room name, Copy (hidden during a round, when nobody can join) and the connection, a green dot spelled out only when it is not live. The right side holds what you can open (`HeaderMenu`), or Pause during a round. Below `md` the three panels fold into a Menu button, so the bar stays on one line. "In a round" means a room page with `session.phase === 'running'`; the session keeps its last phase after leaving, so the landing page never counts.
 
-| Where                 | Leaderboard, Settings, How to play (?) | Leave                                                                                          |
-| --------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Landing, invalid page | shown                                  | not shown                                                                                      |
-| Room, outside a round | shown                                  | one click                                                                                      |
-| Room, in a round      | hidden; an open panel closes           | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
+| Where                 | Leaderboard, How to play, Settings | Leave                                                                                          |
+| --------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Landing, invalid page | shown                              | not shown                                                                                      |
+| Room, outside a round | shown                              | one click                                                                                      |
+| Room, in a round      | hidden; an open panel closes       | two clicks within 3 s ("Leave and forfeit?") while you still play; one click after you top out |
 
 The three panels are modal dialogs and share `useModalKeys` (`src/components/useModalKeys.ts`): focus moves in on open, Tab stays inside, Escape closes, and focus returns to the opener.
 
@@ -22,7 +22,7 @@ Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right a
 
 Pause (`PauseButton`) is shown only while a solo round is running; the P key does the same. `PlayingScreen` hides the board while paused, so a pause gives no time to plan. The server is not told, because it has no clock for a round.
 
-Mute (`MuteButton`) is shown everywhere, in a round too. Space is the hard drop, so Pause and Mute (`useKeepSpaceForGame`) drop focus after a mouse click and ignore Space while you play. Keyboard users keep their focus and can press them with Enter. The volume slider is in Settings.
+The sound switch and the volume are in Settings. Settings is hidden during a round, so the M key (`SoundShortcut`, mounted once in `App`) turns the sound on or off at any time and shows a short message. It ignores M in a text field, with Ctrl, Cmd or Alt, and while held. Space is the hard drop, so Pause (`useKeepSpaceForGame`) drops focus after a mouse click and ignores Space while you play. Keyboard users keep their focus and can press it with Enter.
 
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.
 

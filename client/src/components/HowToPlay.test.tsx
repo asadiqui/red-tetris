@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { bindingForKey } from '../game/keys'
-import { CONTROLS } from './controls'
+import { CONTROLS, MUTE_KEY } from './controls'
 import { HowToPlay } from './HowToPlay'
 
 describe('HowToPlay', () => {
@@ -12,8 +12,10 @@ describe('HowToPlay', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true')
   })
 
-  it('lists only keys the game actually binds', () => {
-    for (const control of CONTROLS) expect(bindingForKey(control.key), control.key).not.toBeNull()
+  it('lists only keys the game or the sound shortcut binds', () => {
+    const gameKeys = CONTROLS.filter((control) => control.key !== MUTE_KEY)
+    expect(gameKeys).toHaveLength(CONTROLS.length - 1)
+    for (const control of gameKeys) expect(bindingForKey(control.key), control.key).not.toBeNull()
   })
 
   it('shows every control and the main rules', () => {

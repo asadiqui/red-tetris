@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux'
 import { PIECE_TYPES } from '../engine/types'
-import { paletteChosen, volumeChosen } from '../store/actions'
+import { muteToggled, paletteChosen, volumeChosen } from '../store/actions'
 import { PALETTES, type Palette } from '../store/settings'
 import type { RootState } from '../store/store'
 import { CELL_STYLE } from '../theme/pieceStyle'
@@ -97,24 +97,54 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           })}
         </fieldset>
 
-        <label className="flex flex-col gap-2 font-sans text-sm">
-          <span className="flex justify-between font-bold text-neutral-200">
-            Sound volume
-            <span aria-hidden="true" className="font-normal text-neutral-400">
-              {muted ? 'Muted' : `${volume}%`}
+        <fieldset className="flex flex-col gap-3 font-sans text-sm">
+          <legend className="sr-only">Sound</legend>
+          <div className="flex items-center justify-between">
+            <span id="sound-switch-label" className="font-bold text-neutral-200">
+              Sound
             </span>
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={10}
-            value={volume}
-            aria-valuetext={muted ? 'Muted' : `${volume}%`}
-            onChange={(event) => dispatch(volumeChosen(event.target.valueAsNumber))}
-            className="w-full accent-crt-accent"
-          />
-        </label>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!muted}
+              aria-labelledby="sound-switch-label"
+              onClick={() => dispatch(muteToggled())}
+              className="flex h-11 items-center gap-2 rounded-lg px-2 font-semibold text-neutral-100 focus-visible:outline-2 focus-visible:outline-crt-accent md:h-9"
+            >
+              {muted ? 'Off' : 'On'}
+              <span
+                aria-hidden="true"
+                className={`flex h-6 w-11 items-center rounded-full border p-0.5 transition-colors ${muted ? 'justify-start border-neutral-600 bg-black/60' : 'justify-end border-crt-accent bg-crt-accent/30'}`}
+              >
+                <span
+                  className={`h-4.5 w-4.5 rounded-full ${muted ? 'bg-neutral-500' : 'bg-crt-accent'}`}
+                />
+              </span>
+            </button>
+          </div>
+          <label className="flex flex-col gap-2">
+            <span className="flex justify-between text-neutral-200">
+              Volume
+              <span aria-hidden="true" className="font-normal text-neutral-400">
+                {muted ? 'Muted' : `${volume}%`}
+              </span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={10}
+              value={volume}
+              aria-valuetext={muted ? 'Muted' : `${volume}%`}
+              onChange={(event) => dispatch(volumeChosen(event.target.valueAsNumber))}
+              className="w-full accent-crt-accent"
+            />
+          </label>
+          <p className="text-xs text-neutral-400">
+            Press <kbd className="rounded border border-neutral-600 px-1.5 text-neutral-200">M</kbd>{' '}
+            to turn the sound on or off at any time, also during a round.
+          </p>
+        </fieldset>
 
         <button type="button" onClick={onClose} className={`${PRIMARY_BUTTON} self-end`}>
           Close
