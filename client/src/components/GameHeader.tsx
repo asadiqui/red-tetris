@@ -7,6 +7,7 @@ import { CopyButton } from './CopyButton'
 import { HowToPlay } from './HowToPlay'
 import { LeaderboardPanel } from './LeaderboardPanel'
 import { LeaveButton } from './LeaveButton'
+import { MuteButton } from './MuteButton'
 import { SettingsPanel } from './SettingsPanel'
 
 type GameHeaderProps = {
@@ -113,6 +114,7 @@ export function GameHeader({ room }: GameHeaderProps) {
               <span aria-hidden="true">?</span>
             </button>
           )}
+          <MuteButton />
           {room !== null && <LeaveButton forfeits={inRound && !toppedOut} />}
         </div>
       </div>
