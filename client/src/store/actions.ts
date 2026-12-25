@@ -2,8 +2,8 @@ import { createAction } from '@reduxjs/toolkit'
 import type { Palette } from './settings'
 import type {
   AckFailure,
+  BonusGameOverPayload,
   BonusMode,
-  GameOverPayload,
   GameRoundData,
   PenaltyReceivedPayload,
   PieceRequestData,
@@ -40,7 +40,7 @@ export const scoreUpdated = createAction<ScoreUpdate>('session/scoreUpdated')
 export const errorReported = createAction<ClientError>('session/errorReported')
 
 export const roundStarted = createAction<WithMode<GameRoundData>>('round/started')
-export const gameOver = createAction<GameOverPayload>('round/over')
+export const gameOver = createAction<BonusGameOverPayload>('round/over')
 
 export const piecesReceived = createAction<PieceRequestData>('play/piecesReceived')
 export const spawnNext = createAction('play/spawnNext')
