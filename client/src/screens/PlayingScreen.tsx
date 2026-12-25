@@ -64,7 +64,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
             <div className="w-full">
               <ScorePanel score={ownScore} />
             </div>
-            {mode === 'score_rush' && <LevelPanel lines={lines} />}
+            <LevelPanel lines={lines} />
             {mode !== 'classic' && <ModeTag mode={mode} />}
           </div>
         }

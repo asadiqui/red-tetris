@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PIECE_BATCH_SIZE, REFILL_THRESHOLD } from '../game/constants'
 import { createGameController } from '../game/controller'
 import { levelAt, tickIntervalFor } from '../game/level'
-import { hardDropped, movedLeft, movedRight, piecesReceived, spawnNext } from '../store/actions'
+import {
+  hardDropped,
+  movedLeft,
+  movedRight,
+  piecesReceived,
+  softDropRequested,
+  spawnNext,
+} from '../store/actions'
 import { selectIsPlaying } from '../store/selectors'
 import { makeStore } from '../store/store'
 import { createFakeSocket, flush, type FakeSocket } from '../test/fakeSocket'
@@ -608,6 +615,21 @@ describe('createSocketRoom: reports to the server', () => {
     expect(context.socket().sentOf('game:linesCleared')).toHaveLength(0)
   })
 
+  it('reports one successfully soft-dropped cell and records the acknowledged score', async () => {
+    const context = await playing()
+    context.store.dispatch(spawnNext())
+    context.store.dispatch(softDropRequested())
+    const command = context.socket().last('game:softDrop')
+    expect(command.payload).toEqual({
+      requestId: expect.any(String),
+      roundId: 'r1',
+      eventId: expect.any(String),
+    })
+    command.answer({ ok: true, data: { scoreAwarded: 1, totalScore: 1 } })
+    await flush()
+    expect(context.store.getState().session.players[0]?.score).toBe(1)
+  })
+
   it('reports a top-out once, with an event ID', async () => {
     const context = await playing(14)
     topOut(context)
@@ -739,10 +761,10 @@ describe('createSocketRoom: scores', () => {
     context.socket().notify('score:updated', {
       roundId: 'r1',
       ...bob,
-      scoreAwarded: 300,
-      totalScore: 400,
+      scoreAwarded: 100,
+      totalScore: 140,
     })
-    expect(score(context, bob.playerId)).toBe(400)
+    expect(score(context, bob.playerId)).toBe(140)
   })
 
   it('ignores score:updated for another round', async () => {
@@ -762,9 +784,9 @@ describe('createSocketRoom: scores', () => {
     context
       .socket()
       .last('game:linesCleared')
-      .answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+      .answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     await flush()
-    expect(score(context, alice.playerId)).toBe(300)
+    expect(score(context, alice.playerId)).toBe(100)
   })
 
   it('keeps the same total when the notification repeats the acknowledgement', async () => {
@@ -773,15 +795,15 @@ describe('createSocketRoom: scores', () => {
     context
       .socket()
       .last('game:linesCleared')
-      .answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+      .answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     await flush()
     context.socket().notify('score:updated', {
       roundId: 'r1',
       ...alice,
-      scoreAwarded: 300,
-      totalScore: 300,
+      scoreAwarded: 100,
+      totalScore: 100,
     })
-    expect(score(context, alice.playerId)).toBe(300)
+    expect(score(context, alice.playerId)).toBe(100)
   })
 
   it('keeps 0 when a server without scoring acknowledges only the penalty', async () => {
@@ -814,7 +836,7 @@ describe('createSocketRoom: scores', () => {
     context
       .socket()
       .notify('game:restarted', { roundId: 'r2', mode: 'classic', players: [alice, bob] })
-    late.answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+    late.answer({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     await flush()
     expect(score(context, alice.playerId)).toBe(0)
   })

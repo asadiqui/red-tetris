@@ -12,7 +12,7 @@ Runs a round on top of the store. The reducers in `src/store` enforce the rules;
 - `useGameLoop.ts`: the React hook that runs a controller while the round is active.
 - `localRound.ts`: `nextLocalRoundId`, round ids for offline play.
 - `roomCommands.ts`: `RoomCommands` (`start`, `restart`, `setMode`), `RoomConnection` (`commands`, `pieceSource`, `join`, `dispose`) and `ConnectRoom`, the factory `RoomScreen` calls with the store and route. The server-backed `ConnectRoom` is `createSocketRoom` in `src/net/`.
-- `playReports.ts`: `playReports(before, after)`, a pure function that says what the server must hear about one change of the board: a spectrum after a lock or a penalty insertion, a 1–4 line clear, a first top-out.
+- `playReports.ts`: `playReports(before, after)`, a pure function that says what the server must hear about one change of the board: a spectrum after a lock or a penalty insertion, a 1–4 line clear, each successful soft-drop cell, and a first top-out.
 - `offlineRoom.ts`: `createOfflineRoom(pieceSource)` returns a `ConnectRoom` that plays the server's part for one solo player, for tests and the UI without a server. Creating it changes nothing; `join()` joins as host in `waiting`, `start` and `restart` begin a new local round, and a top-out ends the round with `solo_top_out` and no winner, as the server would. `dispose()` stops watching for top-out, and joining again replaces the old watcher.
 
 ## Behavior

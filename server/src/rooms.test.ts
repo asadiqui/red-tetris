@@ -19,6 +19,7 @@ import type {
   ScoreUpdatedPayload,
   Spectrum,
   SpectrumUpdateData,
+  SoftDropData,
   TopOutData,
 } from '@red-tetris/shared'
 import { createGameServer } from './index.js'
@@ -83,6 +84,12 @@ function updateSpectrum(socket: TestClient, requestId: string, roundId: string, 
 function reportLines(socket: TestClient, requestId: string, roundId: string, eventId: string, count: number) {
   return new Promise<Ack<LinesClearedData>>((resolve) => socket.emit('game:linesCleared', {
     requestId, roundId, eventId, count,
+  }, resolve))
+}
+
+function reportSoftDrop(socket: TestClient, requestId: string, roundId: string, eventId: string) {
+  return new Promise<Ack<SoftDropData>>((resolve) => socket.emit('game:softDrop', {
+    requestId, roundId, eventId,
   }, resolve))
 }
 
@@ -620,7 +627,7 @@ describe('Socket.IO room membership', () => {
 
     const noOneLinePenalty = expectNoEvent(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-count-1', redRound.roundId, 'clear-one', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
     expect(await noOneLinePenalty).toBe(true)
 
     const noSenderPenalty = expectNoEvent(alice, 'penalty:received')
@@ -628,8 +635,8 @@ describe('Socket.IO room membership', () => {
     const noCrossRoomPenalty = expectNoEvent(zoe, 'penalty:received')
     for (const count of [2, 3, 4]) {
       const expectedCount = count - 1
-      const expectedScore = { 2: 300, 3: 500, 4: 800 }[count]
-      const expectedTotal = { 2: 400, 3: 900, 4: 1700 }[count]
+      const expectedScore = { 2: 100, 3: 300, 4: 1200 }[count]
+      const expectedTotal = { 2: 140, 3: 440, 4: 1640 }[count]
       const received = listen<{ roundId: string; fromPlayerId: string; count: number; indestructible: boolean }>(bob, 'penalty:received')
       expect(await reportLines(alice, `lines-count-${count}`, redRound.roundId, `clear-${count}`, count))
         .toEqual({ ok: true, data: { penaltyCount: expectedCount, scoreAwarded: expectedScore, totalScore: expectedTotal } })
@@ -650,14 +657,14 @@ describe('Socket.IO room membership', () => {
     expect(await gameOver).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
     const noDuplicatePenalty = expectNoEvent(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-duplicate-request', redRound.roundId, 'clear-2', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 400 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 140 } })
     expect(await noDuplicatePenalty).toBe(true)
 
     const nextRound = await restart(alice, 'lines-restart')
     if (!nextRound.ok) throw new Error('Expected a new round after game over')
     const newRoundPenalty = listen(bob, 'penalty:received')
     expect(await reportLines(alice, 'lines-new-round-event', nextRound.data.roundId, 'clear-2', 3))
-      .toEqual({ ok: true, data: { penaltyCount: 2, scoreAwarded: 500, totalScore: 500 } })
+      .toEqual({ ok: true, data: { penaltyCount: 2, scoreAwarded: 300, totalScore: 300 } })
     expect(await newRoundPenalty).toMatchObject({ roundId: nextRound.data.roundId, count: 2 })
     expect(await reportLines(alice, 'lines-old-round-event', redRound.roundId, 'clear-new', 2))
       .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
@@ -868,15 +875,23 @@ describe('Socket.IO room membership', () => {
         return reportLines(host, `line-cache-r-${eventNumber}`, started.data.roundId, `line-cache-e-${eventNumber}`, 1)
       })
       const responses = await Promise.all(batch)
-    expect(responses.every((response) => response.ok && response.data.penaltyCount === 0 && response.data.scoreAwarded === 100)).toBe(true)
+      responses.forEach((response, index) => {
+        expect(response).toMatchObject({
+          ok: true,
+          data: {
+            penaltyCount: 0,
+            scoreAwarded: 40 * (Math.floor((offset + index) / 10) + 1),
+          },
+        })
+      })
     }
 
     expect(await reportLines(host, 'line-cache-replay', started.data.roundId, 'line-cache-e-0', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
     expect(await reportLines(host, 'line-cache-overflow', started.data.roundId, 'line-cache-overflow-event', 1))
       .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
     expect(await reportLines(bob, 'line-cache-bob-first', started.data.roundId, 'line-cache-bob-event', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
   })
 
   it('broadcasts accepted scores, replays duplicate clear results, persists the full round, and resets score on restart', async () => {
@@ -894,26 +909,26 @@ describe('Socket.IO room membership', () => {
     await join(otherRoom, 'other-room-join', 'unrelated-room', 'Carol')
     const noCrossRoomScore = expectNoEvent(otherRoom, 'score:updated')
     expect(await reportLines(host, 'score-clear-first', started.data.roundId, 'score-event-first', 2))
-      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     expect(await scoreUpdate).toEqual({
       roundId: started.data.roundId,
       playerId: 'server-player-1',
       playerName: 'Alice',
-      scoreAwarded: 300,
-      totalScore: 300,
+      scoreAwarded: 100,
+      totalScore: 100,
     })
     expect(await scoreUpdateForSender).toEqual({
       roundId: started.data.roundId,
       playerId: 'server-player-1',
       playerName: 'Alice',
-      scoreAwarded: 300,
-      totalScore: 300,
+      scoreAwarded: 100,
+      totalScore: 100,
     })
 
     const noDuplicateScore = expectNoEvent(guest, 'score:updated')
     const noDuplicatePenalty = expectNoEvent(guest, 'penalty:received')
     expect(await reportLines(host, 'score-clear-retry', started.data.roundId, 'score-event-first', 4))
-      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 300, totalScore: 300 } })
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
     expect(await noCrossRoomScore).toBe(true)
     expect(await noDuplicateScore).toBe(true)
     expect(await noDuplicatePenalty).toBe(true)
@@ -924,14 +939,96 @@ describe('Socket.IO room membership', () => {
     host.disconnect()
     expect(await over).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
     expect(await activeScoreStore!.readAll()).toEqual([
-      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 300, mode: 'classic' }),
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 100, mode: 'classic' }),
       expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0, mode: 'classic' }),
     ])
 
     const restarted = await restart(guest, 'score-restart')
     if (!restarted.ok) throw new Error('Expected a fresh round after game over')
     expect(await reportLines(guest, 'score-clear-after-restart', restarted.data.roundId, 'score-event-after-restart', 1))
-      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 100, totalScore: 100 } })
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
+  })
+
+  it('awards the pre-clear level and advances each player from accepted lines only', async () => {
+    await setup()
+    const host = await client()
+    const guest = await client()
+    await join(host, 'rush-host-join', 'rush-score', 'Alice')
+    await join(guest, 'rush-guest-join', 'rush-score', 'Bob')
+    const started = await start(host, 'rush-start')
+    if (!started.ok) throw new Error('Expected the round to start')
+
+    for (let index = 0; index < 9; index += 1) {
+      expect(await reportLines(host, `rush-one-${index}`, started.data.roundId, `rush-event-${index}`, 1))
+        .toMatchObject({ ok: true, data: { scoreAwarded: 40, totalScore: (index + 1) * 40 } })
+    }
+    expect(await reportLines(host, 'rush-cross-level', started.data.roundId, 'rush-cross-event', 2))
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 460 } })
+    expect(await reportLines(host, 'rush-cross-retry', started.data.roundId, 'rush-cross-event', 4))
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 460 } })
+    expect(await reportLines(host, 'rush-four-after-retry', started.data.roundId, 'rush-four-event', 4))
+      .toEqual({ ok: true, data: { penaltyCount: 3, scoreAwarded: 2400, totalScore: 2860 } })
+    expect(await reportLines(host, 'rush-next-line', started.data.roundId, 'rush-next-event', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 80, totalScore: 2940 } })
+    expect(await reportLines(host, 'rush-level-one', started.data.roundId, 'rush-level-event', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 80, totalScore: 3020 } })
+  })
+
+  it('scores one accepted soft-drop cell, deduplicates it, and isolates room notifications', async () => {
+    await setup()
+    const host = await client()
+    const guest = await client()
+    const redThirdPlayer = await client()
+    const otherRoom = await client()
+    const absent = await client()
+    await join(host, 'soft-host-join', 'soft-red', 'Alice')
+    await join(guest, 'soft-guest-join', 'soft-red', 'Bob')
+    await join(redThirdPlayer, 'soft-third-join', 'soft-red', 'Dana')
+    await join(otherRoom, 'soft-other-join', 'soft-blue', 'Carol')
+    const redRound = await start(host, 'soft-start-red')
+    const blueRound = await start(otherRoom, 'soft-start-blue')
+    if (!redRound.ok || !blueRound.ok) throw new Error('Expected both rounds to start')
+
+    expect(await reportSoftDrop(absent, 'soft-missing-membership', redRound.data.roundId, 'soft-absent'))
+      .toMatchObject({ ok: false, error: { code: 'NOT_IN_ROOM' } })
+    expect(await reportSoftDrop(host, 'soft-stale-round', 'stale-round', 'soft-stale'))
+      .toMatchObject({ ok: false, error: { code: 'ROUND_MISMATCH' } })
+    expect(await reportSoftDrop(host, 'soft-empty-event', redRound.data.roundId, ''))
+      .toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } })
+
+    const guestUpdate = listen<ScoreUpdatedPayload>(guest, 'score:updated')
+    const hostUpdate = listen<ScoreUpdatedPayload>(host, 'score:updated')
+    const noCrossRoomUpdate = expectNoEvent(otherRoom, 'score:updated')
+    expect(await reportSoftDrop(host, 'soft-first-request', redRound.data.roundId, 'soft-cell-1'))
+      .toEqual({ ok: true, data: { scoreAwarded: 1, totalScore: 1 } })
+    const update = {
+      roundId: redRound.data.roundId,
+      playerId: 'server-player-1',
+      playerName: 'Alice',
+      scoreAwarded: 1,
+      totalScore: 1,
+    }
+    expect(await guestUpdate).toEqual(update)
+    expect(await hostUpdate).toEqual(update)
+    expect(await noCrossRoomUpdate).toBe(true)
+
+    const noDuplicateUpdate = expectNoEvent(guest, 'score:updated')
+    expect(await reportSoftDrop(host, 'soft-retry-request', redRound.data.roundId, 'soft-cell-1'))
+      .toEqual({ ok: true, data: { scoreAwarded: 1, totalScore: 1 } })
+    expect(await noDuplicateUpdate).toBe(true)
+
+    expect(await topOut(host, 'soft-host-out', redRound.data.roundId, 'soft-host-out-event'))
+      .toEqual({ ok: true, data: {} })
+    expect(await reportSoftDrop(host, 'soft-inactive', redRound.data.roundId, 'soft-cell-2'))
+      .toMatchObject({ ok: false, error: { code: 'PLAYER_NOT_ACTIVE' } })
+  })
+
+  it('rejects soft-drop scoring before a round starts', async () => {
+    await setup()
+    const host = await client()
+    await join(host, 'soft-waiting-join', 'soft-waiting', 'Alice')
+    expect(await reportSoftDrop(host, 'soft-waiting-command', 'round-1', 'soft-waiting-event'))
+      .toMatchObject({ ok: false, error: { code: 'GAME_NOT_RUNNING' } })
   })
 
   it('still emits mandatory game-over when score persistence fails', async () => {
@@ -986,7 +1083,7 @@ describe('Socket.IO room membership', () => {
       winner: { playerId: 'server-player-2', playerName: 'Bob' },
     })
     expect(await activeScoreStore!.readAll()).toEqual([
-      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 100 }),
+      expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 40 }),
       expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0 }),
     ])
   })

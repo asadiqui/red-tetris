@@ -243,11 +243,19 @@ No application handlers are implemented by this document. Step 2 onward can impl
 
 Both teammates accepted these bonus-only decisions on 2026-12-22 after review of PR #33. They do not change mandatory gameplay when bonus behavior is unused. The detailed rationale and examples remain in [`docs/bonus-contract-proposal.md`](bonus-contract-proposal.md). Shared TypeScript definitions and positive/negative compile-time fixtures are in `shared/`.
 
-Revised on 2026-12-24 with the decisions from the PR #53 review: Nintendo points (9.1), scores kept per mode and the old score file archived (9.2, 9.3), and the Score Rush mode (9.4, 9.5). Where this section and `docs/bonus-contract-proposal.md` differ, this section wins.
+Revised on 2026-12-24 with the decisions from the PR #53 review: Nintendo points (9.1), scores kept per mode and the old score file archived (9.2, 9.3), and the Score Rush mode (9.4, 9.5). The 2026-12-25 scoring amendment adds successful soft-drop points and applies the per-player level multiplier in every mode; it is included in the current implementation PR for teammate review. Where this section and `docs/bonus-contract-proposal.md` differ, this section wins.
 
 ### 9.1 Scoring and score notifications
 
-The server awards points for each accepted `game:linesCleared` command using the validated clear count: 1 line = 40 points, 2 = 100, 3 = 300, and 4 = 1200, multiplied by the player's level plus one. The level is always 0 outside `score_rush` (section 9.5), so other modes award the base points. There are no combo, survival-time, or soft-drop points: the server cannot verify how far a client says a piece was dropped. The client sends no score total. `penaltyCount` remains `max(0, count - 1)` and is returned alongside the new score fields.
+The server awards points for each accepted `game:linesCleared` command using the validated clear count: 1 line = 40 points, 2 = 100, 3 = 300, and 4 = 1200, multiplied by the player's level plus one. Each player's level starts at 0 and increases by one per 10 lines accepted in that round, in every mode. The award uses the level before that clear. Each accepted `game:softDrop` command awards 1 point for one grid cell that the client moved down using the soft-drop control. Soft-drop points are not multiplied by level. The client sends no score total. The server trusts these client reports in the same way it trusts line-clear reports; this is a casual score, not cheat-resistant. `penaltyCount` remains `max(0, count - 1)` and is returned alongside the line-clear score fields.
+
+**Client → server command: `game:softDrop`**
+
+```json
+{ "requestId": "soft-7", "roundId": "round-opaque-id", "eventId": "soft-7" }
+```
+
+One command represents exactly one successfully moved grid cell caused by the player's soft-drop input. Do not report gravity ticks, a blocked soft drop, a hard drop, or a piece-lock tick. The server validates room membership, current round, running phase, active player, and opaque IDs. Missing membership returns `NOT_IN_ROOM`, malformed IDs return `BAD_REQUEST`, a wrong round returns `ROUND_MISMATCH`, a non-running round returns `GAME_NOT_RUNNING`, and an eliminated sender returns `PLAYER_NOT_ACTIVE`. Repeating an accepted `eventId` for that player and round replays its original acknowledgement without awarding again. Rejected commands do not change the score. The acknowledgement is `{ "ok": true, "data": { "scoreAwarded": 1, "totalScore": 141 } }`; each accepted command also emits `score:updated` to the room using the existing payload shape.
 
 An accepted event is identified by the sending player and `eventId` within its round. Repeating an accepted event ID replays its original acknowledgement, including `penaltyCount`, `scoreAwarded`, and `totalScore`, and emits no additional penalty or score notification. A new event ID represents a new clear. Invalid counts, stale rounds, ended rounds, inactive players, or malformed payloads do not change the score.
 
@@ -257,7 +265,7 @@ The acknowledgement for an accepted clear is:
 { "ok": true, "data": { "penaltyCount": 1, "scoreAwarded": 100, "totalScore": 140 } }
 ```
 
-After each accepted clear, the server emits `score:updated` to every member of that room, including the sender:
+After each accepted clear or soft-drop cell, the server emits `score:updated` to every member of that room, including the sender:
 
 ```json
 {
@@ -320,7 +328,7 @@ The bonus `GAME_ALREADY_RUNNING` use is specifically a `room:setMode` attempt du
 
 This section applies only to rounds played in `score_rush`.
 
-**Levels.** Each player has their own level, `floor(lines cleared this round / 10)`, starting at 0 every round. A clear is awarded at the level before that clear: a player with 9 lines who clears 2 gets 100 points and is then at level 1. Client and server each count lines from the same accepted clears, so the level is not sent. Replaying an accepted `eventId` adds neither points nor lines.
+**Levels.** The level rule in section 9.1 applies in every mode. Score Rush additionally uses each player's level for fall speed. Client and server count lines from the same accepted clears, so level is not sent. Replaying an accepted `eventId` adds neither points nor lines.
 
 The client sets the fall speed from the player's level:
 

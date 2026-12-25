@@ -4,6 +4,7 @@ import type { PlayState } from '../store/play'
 export type PlayReport =
   | { readonly kind: 'spectrum' }
   | { readonly kind: 'linesCleared'; readonly count: LineClearCount }
+  | { readonly kind: 'softDrop' }
   | { readonly kind: 'topOut' }
 
 const isLineClearCount = (count: number): count is LineClearCount => count >= 1 && count <= 4
@@ -17,6 +18,7 @@ export const playReports = (before: PlayState, after: PlayState): PlayReport[] =
   const reports: PlayReport[] = []
   if (locked || penaltyInserted) reports.push({ kind: 'spectrum' })
   if (isLineClearCount(cleared)) reports.push({ kind: 'linesCleared', count: cleared })
+  if (after.softDropCells > before.softDropCells) reports.push({ kind: 'softDrop' })
   if (!before.toppedOut && after.toppedOut) reports.push({ kind: 'topOut' })
   return reports
 }

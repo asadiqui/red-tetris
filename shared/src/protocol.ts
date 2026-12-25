@@ -166,6 +166,12 @@ export interface LinesClearedPayload extends WithRequestId {
   count: LineClearCount
 }
 
+/** Section 9.1: one accepted soft-drop command represents one grid cell moved down. */
+export interface SoftDropPayload extends WithRequestId {
+  roundId: string
+  eventId: string
+}
+
 /** Section 5.6 */
 export interface TopOutPayload extends WithRequestId {
   roundId: string
@@ -360,6 +366,12 @@ export interface BonusLinesClearedData extends LinesClearedData {
   totalScore: number
 }
 
+/** Section 9.1: score acknowledgement for one successful soft-drop cell. */
+export interface SoftDropData {
+  scoreAwarded: 1
+  totalScore: number
+}
+
 /** Bonus A1: room-wide score notification after an accepted line clear. */
 export interface ScoreUpdatedPayload extends PlayerSummary {
   roundId: string
@@ -406,6 +418,7 @@ export interface BonusClientToServerEvents extends Omit<
   'game:start': Command<GameStartPayload, BonusGameRoundData>
   'game:restart': Command<GameRestartPayload, BonusGameRoundData>
   'game:linesCleared': Command<LinesClearedPayload, BonusLinesClearedData>
+  'game:softDrop': Command<SoftDropPayload, SoftDropData>
 }
 
 /** Agreed bonus notification map for the server (server → client). */
@@ -423,6 +436,7 @@ export interface BonusServerToClientEvents extends Omit<
 /** A2 server transport types: score ack and score notification without A4 mode handlers. */
 export interface BonusScoreClientToServerEvents extends Omit<ClientToServerEvents, 'game:linesCleared'> {
   'game:linesCleared': Command<LinesClearedPayload, BonusLinesClearedData>
+  'game:softDrop': Command<SoftDropPayload, SoftDropData>
 }
 
 export interface BonusScoreServerToClientEvents extends ServerToClientEvents {
