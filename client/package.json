@@ -25,8 +25,8 @@
     "clean": "node -e \"for(const path of ['dist','coverage'])require('node:fs').rmSync(path,{recursive:true,force:true})\""
   },
   "dependencies": {
-    "@fontsource-variable/exo-2": "^5.3.1",
     "@fontsource/chakra-petch": "^5.3.1",
+    "@fontsource/press-start-2p": "^6.0.0",
     "@red-tetris/shared": "*",
     "@reduxjs/toolkit": "^2.16.0",
     "@tailwindcss/vite": "^4.3.5",

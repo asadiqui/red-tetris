@@ -34,7 +34,7 @@ export function LobbyScreen({ commands }: LobbyScreenProps) {
             <p className="font-sans text-xs text-neutral-400">Room code</p>
             <p
               data-testid="share-code"
-              className="break-all font-display text-4xl font-black italic tracking-[0.15em] text-neutral-100"
+              className="break-all font-display text-2xl leading-10 text-neutral-100"
             >
               {room}
             </p>

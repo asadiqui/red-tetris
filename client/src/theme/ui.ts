@@ -1,8 +1,7 @@
 export const PANEL =
   'rounded-lg border border-crt-line/70 bg-neutral-950/85 shadow-[0_0_24px_rgba(255,77,61,0.18)] backdrop-blur-sm'
 
-export const PANEL_TITLE =
-  'font-display text-lg font-black uppercase italic tracking-wide text-crt-accent'
+export const PANEL_TITLE = 'font-display text-[0.8125rem] leading-7 uppercase text-crt-accent'
 
 const BUTTON_BASE =
   'rounded-md px-4 py-2 font-sans text-sm font-bold uppercase tracking-wide transition-colors disabled:cursor-not-allowed disabled:opacity-40'
