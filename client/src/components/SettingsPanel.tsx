@@ -1,10 +1,9 @@
 import { useDispatch, useSelector } from 'react-redux'
-import { PIECE_TYPES } from '../engine/types'
 import { muteToggled, paletteChosen, volumeChosen } from '../store/actions'
 import { PALETTES, type Palette } from '../store/settings'
 import type { RootState } from '../store/store'
-import { CELL_STYLE } from '../theme/pieceStyle'
 import { PANEL, PANEL_TITLE, PRIMARY_BUTTON } from '../theme/ui'
+import { PalettePreview } from './PalettePreview'
 import { useModalKeys } from './useModalKeys'
 
 type SettingsPanelProps = {
@@ -18,22 +17,6 @@ const PALETTE_TEXT: Readonly<Record<Palette, { name: string; description: string
     description: 'Okabe-Ito colours that stay distinct for most colour vision, with bold symbols.',
   },
   vivid: { name: 'Vivid', description: 'A bright, different hue for every piece.' },
-}
-
-function PalettePreview({ palette }: { readonly palette: Palette }) {
-  return (
-    <span data-palette={palette} data-testid={`preview-${palette}`} className="flex gap-1">
-      {PIECE_TYPES.map((type) => (
-        <span
-          key={type}
-          data-cell={type}
-          className={`flex h-6 w-6 items-center justify-center font-mono text-[0.55rem] leading-none ${CELL_STYLE[type].className}`}
-        >
-          <span className="cell-glyph">{CELL_STYLE[type].glyph}</span>
-        </span>
-      ))}
-    </span>
-  )
 }
 
 export function SettingsPanel({ onClose }: SettingsPanelProps) {
@@ -66,35 +49,40 @@ export function SettingsPanel({ onClose }: SettingsPanelProps) {
           <legend className="mb-2 font-sans text-sm font-bold text-neutral-200">
             Piece colours
           </legend>
-          {PALETTES.map((palette) => {
-            const checked = palette === current
-            return (
-              <label
+          <div className="grid grid-cols-3 gap-2">
+            {PALETTES.map((palette) => {
+              const checked = palette === current
+              return (
+                <label
+                  key={palette}
+                  className={`relative flex cursor-pointer flex-col items-center gap-2 rounded-lg border p-2 pt-4 text-center font-sans text-xs font-semibold transition-colors has-focus-visible:ring-2 has-focus-visible:ring-crt-accent sm:p-3 sm:pt-5 sm:text-sm ${checked ? 'border-crt-accent bg-crt-accent/10 text-neutral-100' : 'border-neutral-800 bg-black/40 text-neutral-300 hover:border-neutral-600'}`}
+                >
+                  <input
+                    type="radio"
+                    name="palette"
+                    value={palette}
+                    checked={checked}
+                    aria-describedby={`palette-${palette}`}
+                    onChange={() => dispatch(paletteChosen(palette))}
+                    className="sr-only"
+                  />
+                  <PalettePreview palette={palette} />
+                  {PALETTE_TEXT[palette].name}
+                </label>
+              )
+            })}
+          </div>
+          <div className="grid font-sans text-xs text-neutral-400">
+            {PALETTES.map((palette) => (
+              <p
                 key={palette}
-                className={`flex cursor-pointer items-center gap-3 rounded-lg border p-3 font-sans transition-colors has-focus-visible:ring-2 has-focus-visible:ring-crt-accent ${checked ? 'border-crt-accent bg-crt-accent/10' : 'border-neutral-800 bg-black/40 hover:border-neutral-600'}`}
+                id={`palette-${palette}`}
+                className={`[grid-area:1/1] ${palette === current ? '' : 'invisible'}`}
               >
-                <input
-                  type="radio"
-                  name="palette"
-                  value={palette}
-                  checked={checked}
-                  onChange={() => dispatch(paletteChosen(palette))}
-                  className="h-4 w-4 shrink-0 accent-crt-accent"
-                />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-semibold text-neutral-100">
-                    {PALETTE_TEXT[palette].name}
-                  </span>
-                  <span className="text-xs text-neutral-400">
-                    {PALETTE_TEXT[palette].description}
-                  </span>
-                  <span aria-hidden="true" className="mt-1.5 flex">
-                    <PalettePreview palette={palette} />
-                  </span>
-                </span>
-              </label>
-            )
-          })}
+                {PALETTE_TEXT[palette].description}
+              </p>
+            ))}
+          </div>
         </fieldset>
 
         <fieldset className="flex flex-col gap-3 font-sans text-sm">

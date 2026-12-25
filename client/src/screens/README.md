@@ -22,6 +22,8 @@ Leaderboard (`LeaderboardPanel`) is a side panel that slides in from the right a
 
 Pause (`PauseButton`) is shown only while a solo round is running; the P key does the same. `PlayingScreen` hides the board while paused, so a pause gives no time to plan. The server is not told, because it has no clock for a round.
 
+Settings offers the piece colours as three tiles, a radio group. `PalettePreview` draws the same small pile in each palette, with one of every piece, and only the chosen palette's description is visible.
+
 The sound switch and the volume are in Settings. Settings is hidden during a round, so the M key (`SoundShortcut`, mounted once in `App`) turns the sound on or off at any time and shows a short message. It ignores M in a text field, with Ctrl, Cmd or Alt, and while held. Space is the hard drop, so Pause (`useKeepSpaceForGame`) drops focus after a mouse click and ignores Space while you play. Keyboard users keep their focus and can press it with Enter.
 
 Leave navigates to `/`, which unmounts `RoomScreen`; its cleanup disposes the connection, and the server treats the closed socket as leaving. The first click of a forfeit drops focus, so a Space press for hard drop cannot confirm it.

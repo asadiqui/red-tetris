@@ -1,7 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
-import { PIECE_TYPES } from '../engine/types'
 import { PALETTES, type Palette } from '../store/settings'
 import { renderWithStore } from '../test/renderWithStore'
 import { SettingsPanel } from './SettingsPanel'
@@ -28,9 +27,17 @@ describe('SettingsPanel', () => {
     expect(radio(/Vivid/)).toBeChecked()
   })
 
-  it('describes each palette in its accessible name', () => {
-    renderPanel()
-    expect(radio(/Colorblind safe/)).toHaveAccessibleName(/Okabe-Ito/)
+  it.each([
+    ['red', /^Red/, /classic Red Tetris/],
+    ['colorblind', /Colorblind safe/, /Okabe-Ito/],
+    ['vivid', /Vivid/, /different hue/],
+  ] as const)('describes %s, and shows only the chosen description', (palette, name, text) => {
+    renderPanel(palette)
+    expect(radio(name)).toHaveAccessibleDescription(text)
+    const hidden = PALETTES.filter((other) =>
+      document.getElementById(`palette-${other}`)?.classList.contains('invisible'),
+    )
+    expect(hidden).toEqual(PALETTES.filter((other) => other !== palette))
   })
 
   it('applies a palette as soon as it is chosen', async () => {
@@ -48,15 +55,10 @@ describe('SettingsPanel', () => {
     expect(store.getState().settings.palette).toBe('colorblind')
   })
 
-  it('previews all seven pieces in each palette, whatever the page uses', () => {
+  it('previews every palette', () => {
     renderPanel('colorblind')
-    for (const palette of PALETTES) {
-      const preview = screen.getByTestId(`preview-${palette}`)
-      expect(preview).toHaveAttribute('data-palette', palette)
-      expect(
-        [...preview.querySelectorAll('[data-cell]')].map((cell) => cell.getAttribute('data-cell')),
-      ).toEqual([...PIECE_TYPES])
-    }
+    for (const palette of PALETTES)
+      expect(screen.getByTestId(`preview-${palette}`)).toBeInTheDocument()
   })
 
   it('sets the volume with one labelled slider', () => {
