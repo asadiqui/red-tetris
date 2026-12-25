@@ -1,9 +1,9 @@
-import type { LeaderboardEntry } from '@red-tetris/shared'
+import type { BonusMode, LeaderboardEntry } from '@red-tetris/shared'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeaderboardPanel } from './LeaderboardPanel'
 
-type Load = (signal: AbortSignal) => Promise<readonly LeaderboardEntry[]>
+type Load = (mode: BonusMode, signal: AbortSignal) => Promise<readonly LeaderboardEntry[]>
 
 const entry = (playerName: string, score: number, change: Partial<LeaderboardEntry> = {}) => ({
   playerName,
@@ -16,23 +16,24 @@ const entry = (playerName: string, score: number, change: Partial<LeaderboardEnt
 // Each call waits until the test answers it.
 const controlledLoad = () => {
   const calls: {
+    mode: BonusMode
     signal: AbortSignal
     resolve: (entries: readonly LeaderboardEntry[]) => void
     reject: (error: Error) => void
   }[] = []
   const load = vi.fn<Load>(
-    (signal) =>
+    (mode, signal) =>
       new Promise((resolve, reject) => {
-        calls.push({ signal, resolve, reject })
+        calls.push({ mode, signal, resolve, reject })
       }),
   )
   return { load, calls }
 }
 
-const renderPanel = () => {
+const renderPanel = (initialMode?: BonusMode) => {
   const onClose = vi.fn()
   const { load, calls } = controlledLoad()
-  const view = render(<LeaderboardPanel onClose={onClose} load={load} />)
+  const view = render(<LeaderboardPanel onClose={onClose} load={load} initialMode={initialMode} />)
   const answer = (entries: readonly LeaderboardEntry[]) =>
     act(async () => calls.at(-1)!.resolve(entries))
   const fail = () => act(async () => calls.at(-1)!.reject(new Error('HTTP 500')))
@@ -90,13 +91,6 @@ describe('LeaderboardPanel scores', () => {
     expect(colors[4]).toBe(colors[3])
   })
 
-  it('tags increased gravity rounds only', async () => {
-    const { answer } = renderPanel()
-    await answer([entry('Alice', 2, { mode: 'increased_gravity' }), entry('Bob', 1)])
-    expect(rows()[0]).toHaveTextContent('Fast')
-    expect(rows()[1]).not.toHaveTextContent('Fast')
-  })
-
   it('keeps a long name in a tooltip', async () => {
     const { answer } = renderPanel()
     await answer([entry('n'.repeat(64), 1)])
@@ -106,7 +100,7 @@ describe('LeaderboardPanel scores', () => {
   it('says so when there are no scores', async () => {
     const { answer } = renderPanel()
     await answer([])
-    expect(screen.getByRole('status')).toHaveTextContent('No scores yet')
+    expect(screen.getByRole('status')).toHaveTextContent('No Classic scores yet')
     expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 })
@@ -162,7 +156,165 @@ describe('LeaderboardPanel show more', () => {
   })
 })
 
+describe('LeaderboardPanel mode tabs', () => {
+  const tab = (name: string) => screen.getByRole('tab', { name })
+  const selectedTab = () => screen.getByRole('tab', { selected: true })
+  const openTab = (name: string) => fireEvent.click(tab(name))
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => entry(`Player ${index + 1}`, 5000 - index))
+
+  it('offers Classic and Fast, and names the scores after the selected tab', () => {
+    renderPanel()
+    expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Classic', 'Fast'])
+    expect(screen.getByRole('tabpanel', { name: 'Classic' })).toBeInTheDocument()
+    openTab('Fast')
+    const panel = screen.getByRole('tabpanel', { name: 'Fast' })
+    expect(tab('Fast')).toHaveAttribute('aria-controls', panel.id)
+  })
+
+  it.each([
+    [undefined, 'Classic', 'classic'],
+    ['classic', 'Classic', 'classic'],
+    ['increased_gravity', 'Fast', 'increased_gravity'],
+  ] as const)('with the mode %s, opens on %s and loads only that', (initial, name, mode) => {
+    const { calls } = renderPanel(initial)
+    expect(selectedTab()).toHaveTextContent(name)
+    expect(calls.map((call) => call.mode)).toEqual([mode])
+  })
+
+  it('loads a tab when it is first opened, then keeps its scores', async () => {
+    const { answer, calls } = renderPanel()
+    await answer([entry('Alice', 100)])
+    openTab('Fast')
+    expect(rows()).toHaveLength(0)
+    expect(screen.getByRole('status')).toHaveTextContent('Loading scores')
+    await answer([entry('Bob', 200, { mode: 'increased_gravity' })])
+    expect(rows()[0]).toHaveTextContent('Bob')
+
+    openTab('Classic')
+    expect(rows()[0]).toHaveTextContent('Alice')
+    openTab('Fast')
+    expect(rows()[0]).toHaveTextContent('Bob')
+    expect(calls.map((call) => call.mode)).toEqual(['classic', 'increased_gravity'])
+  })
+
+  it('does nothing when the selected tab is clicked again', () => {
+    const { calls } = renderPanel()
+    openTab('Classic')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].signal.aborted).toBe(false)
+  })
+
+  it('cancels a load when its tab is left, ignores a late answer, and loads again on return', async () => {
+    const { answer, calls } = renderPanel()
+    openTab('Fast')
+    expect(calls[0].signal.aborted).toBe(true)
+    await act(async () => calls[0].resolve([entry('Late', 1)]))
+    expect(rows()).toHaveLength(0)
+
+    openTab('Classic')
+    expect(calls.map((call) => call.mode)).toEqual(['classic', 'increased_gravity', 'classic'])
+    expect(screen.getByRole('status')).toHaveTextContent('Loading scores')
+    await answer([entry('Alice', 100)])
+    expect(rows()[0]).toHaveTextContent('Alice')
+  })
+
+  it('restarts a refresh that was cancelled by leaving, with the old scores still shown', async () => {
+    const { answer, calls } = renderPanel()
+    await answer([entry('Alice', 100)])
+    click('Refresh')
+    openTab('Fast')
+    expect(calls[1].signal.aborted).toBe(true)
+    openTab('Classic')
+    expect(rows()[0]).toHaveTextContent('Alice')
+    expect(calls.at(-1)!.mode).toBe('classic')
+    await answer([entry('Bob', 300)])
+    expect(rows()[0]).toHaveTextContent('Bob')
+  })
+
+  it('refreshes only the selected tab', async () => {
+    const { answer, calls } = renderPanel()
+    await answer([entry('Alice', 100)])
+    openTab('Fast')
+    await answer([])
+    click('Refresh')
+    await answer([])
+    expect(calls.map((call) => call.mode)).toEqual([
+      'classic',
+      'increased_gravity',
+      'increased_gravity',
+    ])
+    openTab('Classic')
+    expect(rows()[0]).toHaveTextContent('Alice')
+  })
+
+  it('names the mode when it has no scores', async () => {
+    const { answer } = renderPanel('increased_gravity')
+    await answer([])
+    expect(screen.getByRole('status')).toHaveTextContent('No Fast scores yet')
+  })
+
+  it('keeps an error on its own tab', async () => {
+    const { answer, fail, calls } = renderPanel()
+    await fail()
+    openTab('Fast')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await answer([])
+    openTab('Classic')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+    expect(calls).toHaveLength(2)
+    click('Try again')
+    expect(calls.at(-1)!.mode).toBe('classic')
+  })
+
+  it('remembers how far each tab was expanded', async () => {
+    const { answer } = renderPanel()
+    await answer(many(30))
+    click('Show more')
+    openTab('Fast')
+    await answer(many(30))
+    expect(rows()).toHaveLength(10)
+    openTab('Classic')
+    expect(rows()).toHaveLength(20)
+  })
+
+  it.each([
+    ['ArrowRight', 'Classic', 'Fast'],
+    ['ArrowRight', 'Fast', 'Classic'],
+    ['ArrowLeft', 'Fast', 'Classic'],
+    ['ArrowLeft', 'Classic', 'Fast'],
+    ['Home', 'Fast', 'Classic'],
+    ['End', 'Classic', 'Fast'],
+  ])('%s moves from %s to %s, with the focus', (key, from, to) => {
+    renderPanel(from === 'Fast' ? 'increased_gravity' : 'classic')
+    tab(from).focus()
+    fireEvent.keyDown(tab(from), { key })
+    expect(selectedTab()).toBe(tab(to))
+    expect(tab(to)).toHaveFocus()
+    expect(tab(to)).toHaveAttribute('tabindex', '0')
+    expect(tab(from)).toHaveAttribute('tabindex', '-1')
+  })
+
+  it('leaves other keys alone', () => {
+    renderPanel()
+    expect(fireEvent.keyDown(tab('Classic'), { key: 'ArrowDown' })).toBe(true)
+    expect(selectedTab()).toBe(tab('Classic'))
+  })
+})
+
 describe('LeaderboardPanel refresh and errors', () => {
+  it('shows a spinner only while scores are loading', async () => {
+    const { answer, fail } = renderPanel()
+    const spinner = () => screen.queryByTestId('loading-spinner')
+    expect(spinner()).toBeInTheDocument()
+    await answer([entry('Alice', 100)])
+    expect(spinner()).not.toBeInTheDocument()
+    click('Refresh')
+    expect(spinner()).toBeInTheDocument()
+    await fail()
+    expect(spinner()).not.toBeInTheDocument()
+  })
+
   it('replaces the scores on Refresh', async () => {
     const { answer, load } = renderPanel()
     await answer([entry('Alice', 100)])
@@ -187,7 +339,7 @@ describe('LeaderboardPanel refresh and errors', () => {
     await fail()
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load the leaderboard.')
     expect(logged).toHaveBeenCalledOnce()
-    expect(screen.queryByText(/No scores yet/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/scores yet/)).not.toBeInTheDocument()
 
     click('Try again')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()

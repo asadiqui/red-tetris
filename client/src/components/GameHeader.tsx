@@ -66,6 +66,7 @@ function RoomStatus({ room }: { readonly room: string }) {
 
 export function GameHeader({ room }: GameHeaderProps) {
   const phase = useSelector((state: RootState) => state.session.phase)
+  const mode = useSelector((state: RootState) => state.session.mode)
   const toppedOut = useSelector((state: RootState) => state.play.toppedOut)
   const [helpOpen, setHelpOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -121,7 +122,12 @@ export function GameHeader({ room }: GameHeaderProps) {
         </div>
       </div>
       {helpOpen && <HowToPlay onClose={() => setHelpOpen(false)} />}
-      {leaderboardOpen && <LeaderboardPanel onClose={closeLeaderboard} />}
+      {leaderboardOpen && (
+        <LeaderboardPanel
+          onClose={closeLeaderboard}
+          initialMode={room === null ? 'classic' : mode}
+        />
+      )}
       {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
     </header>
   )

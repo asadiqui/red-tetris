@@ -1,6 +1,6 @@
-import type { LeaderboardEntry } from '@red-tetris/shared'
+import type { BonusMode, LeaderboardEntry } from '@red-tetris/shared'
 
-export const LEADERBOARD_URL = '/leaderboard.json?limit=50'
+export const leaderboardUrl = (mode: BonusMode) => `/leaderboard.json?mode=${mode}&limit=50`
 export const LEADERBOARD_TIMEOUT_MS = 10_000
 
 const isEntry = (value: unknown): value is LeaderboardEntry => {
@@ -26,12 +26,14 @@ const readEntries = (body: unknown): readonly LeaderboardEntry[] => {
 }
 
 export async function fetchLeaderboard(
+  mode: BonusMode,
   signal: AbortSignal,
-  url: string = LEADERBOARD_URL,
+  url: string = leaderboardUrl(mode),
 ): Promise<readonly LeaderboardEntry[]> {
   const response = await fetch(url, {
     signal: AbortSignal.any([signal, AbortSignal.timeout(LEADERBOARD_TIMEOUT_MS)]),
   })
   if (!response.ok) throw new Error(`The leaderboard request failed with HTTP ${response.status}.`)
-  return readEntries(await response.json())
+  const entries = readEntries(await response.json())
+  return entries.filter((entry) => entry.mode === mode)
 }

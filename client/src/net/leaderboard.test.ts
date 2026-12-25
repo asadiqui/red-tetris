@@ -13,7 +13,7 @@ const reply = (body: unknown, status = 200) =>
 
 const load = (fetcher: typeof fetch, signal = new AbortController().signal) => {
   vi.stubGlobal('fetch', fetcher)
-  return fetchLeaderboard(signal)
+  return fetchLeaderboard('classic', signal)
 }
 
 // Never answers; rejects with the reason once its signal aborts, like the real fetch.
@@ -30,11 +30,30 @@ afterEach(() => {
 
 describe('fetchLeaderboard', () => {
   it('asks the server for its top 50 and keeps the server order', async () => {
-    const entries = [entry, { ...entry, playerName: 'Bob', score: 9000, mode: 'increased_gravity' }]
+    const entries = [entry, { ...entry, playerName: 'Bob', score: 9000 }]
     const fetcher = reply({ entries })
     await expect(load(fetcher)).resolves.toEqual(entries)
-    expect(fetcher).toHaveBeenCalledWith('/leaderboard.json?limit=50', expect.anything())
+    expect(fetcher).toHaveBeenCalledWith(
+      '/leaderboard.json?mode=classic&limit=50',
+      expect.anything(),
+    )
   })
+
+  it.each(['classic', 'increased_gravity'] as const)(
+    'asks for %s, and keeps only its results when the server mixes the modes',
+    async (mode) => {
+      const fast = { ...entry, playerName: 'Bob', mode: 'increased_gravity' }
+      const fetcher = reply({ entries: [entry, fast, entry] })
+      vi.stubGlobal('fetch', fetcher)
+      await expect(fetchLeaderboard(mode, new AbortController().signal)).resolves.toEqual(
+        mode === 'classic' ? [entry, entry] : [fast],
+      )
+      expect(fetcher).toHaveBeenCalledWith(
+        `/leaderboard.json?mode=${mode}&limit=50`,
+        expect.anything(),
+      )
+    },
+  )
 
   it('resolves to an empty list when nothing is stored', async () => {
     await expect(load(reply({ entries: [] }))).resolves.toEqual([])
