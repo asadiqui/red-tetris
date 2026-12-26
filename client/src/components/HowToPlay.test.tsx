@@ -38,11 +38,23 @@ describe('HowToPlay', () => {
       'same pieces in the same order',
       'n \u2212 1 solid rows',
       'last player still standing wins',
+      '40, 100, 300 or 1,200 points',
+      'highest score wins',
       'already started',
       'share the room code',
       'case-sensitive',
       'host starts the round',
     ])
+  })
+
+  it('explains Score Rush: levels, topping out and leaving', () => {
+    render(<HowToPlay onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      'In Score Rush, the highest score wins, even after you top out',
+    )
+    expect(dialog).toHaveTextContent('Every 10 lines raise your level')
+    expect(dialog).toHaveTextContent('Leaving gives up your score')
   })
 
   it('says penalty rows cannot be cleared', () => {

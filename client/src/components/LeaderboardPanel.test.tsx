@@ -1,6 +1,7 @@
 import type { BonusMode, LeaderboardEntry } from '@red-tetris/shared'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MODE_TEXT, MODES } from './modeText'
 import { LeaderboardPanel } from './LeaderboardPanel'
 
 type Load = (mode: BonusMode, signal: AbortSignal) => Promise<readonly LeaderboardEntry[]>
@@ -163,9 +164,13 @@ describe('LeaderboardPanel mode tabs', () => {
   const many = (count: number) =>
     Array.from({ length: count }, (_, index) => entry(`Player ${index + 1}`, 5000 - index))
 
-  it('offers Classic and Fast, and names the scores after the selected tab', () => {
+  it('offers every mode, and names the scores after the selected tab', () => {
     renderPanel()
-    expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual(['Classic', 'Fast'])
+    expect(screen.getAllByRole('tab').map((item) => item.textContent)).toEqual([
+      'Classic',
+      'Fast',
+      'Score Rush',
+    ])
     expect(screen.getByRole('tabpanel', { name: 'Classic' })).toBeInTheDocument()
     openTab('Fast')
     const panel = screen.getByRole('tabpanel', { name: 'Fast' })
@@ -176,6 +181,7 @@ describe('LeaderboardPanel mode tabs', () => {
     [undefined, 'Classic', 'classic'],
     ['classic', 'Classic', 'classic'],
     ['increased_gravity', 'Fast', 'increased_gravity'],
+    ['score_rush', 'Score Rush', 'score_rush'],
   ] as const)('with the mode %s, opens on %s and loads only that', (initial, name, mode) => {
     const { calls } = renderPanel(initial)
     expect(selectedTab()).toHaveTextContent(name)
@@ -280,13 +286,14 @@ describe('LeaderboardPanel mode tabs', () => {
 
   it.each([
     ['ArrowRight', 'Classic', 'Fast'],
-    ['ArrowRight', 'Fast', 'Classic'],
+    ['ArrowRight', 'Fast', 'Score Rush'],
+    ['ArrowRight', 'Score Rush', 'Classic'],
     ['ArrowLeft', 'Fast', 'Classic'],
-    ['ArrowLeft', 'Classic', 'Fast'],
-    ['Home', 'Fast', 'Classic'],
-    ['End', 'Classic', 'Fast'],
+    ['ArrowLeft', 'Classic', 'Score Rush'],
+    ['Home', 'Score Rush', 'Classic'],
+    ['End', 'Classic', 'Score Rush'],
   ])('%s moves from %s to %s, with the focus', (key, from, to) => {
-    renderPanel(from === 'Fast' ? 'increased_gravity' : 'classic')
+    renderPanel(MODES.find((mode) => MODE_TEXT[mode].name === from))
     tab(from).focus()
     fireEvent.keyDown(tab(from), { key })
     expect(selectedTab()).toBe(tab(to))

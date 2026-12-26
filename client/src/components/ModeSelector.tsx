@@ -29,14 +29,14 @@ export function ModeSelector({ legend, onChoose, compact = false }: ModeSelector
   return (
     <fieldset className="w-full text-left">
       <legend className={LEGEND}>{legend}</legend>
-      <div className="grid grid-cols-2 gap-2">
+      <div className={`grid gap-2 ${compact ? 'grid-cols-3' : 'sm:grid-cols-3'}`}>
         {MODES.map((mode) => {
           const checked = mode === current
           return (
             <label
               key={mode}
               title={tileTitle(mode)}
-              className={`${TILE} relative cursor-pointer transition-colors has-focus-visible:ring-2 has-focus-visible:ring-crt-accent ${compact ? 'px-3 py-2 text-center' : 'p-3'} ${checked ? CHOSEN_TILE : `${OTHER_TILE} hover:border-neutral-600`}`}
+              className={`${TILE} relative cursor-pointer transition-colors has-focus-visible:ring-2 has-focus-visible:ring-crt-accent ${compact ? 'justify-center px-1 py-2 text-center' : 'p-3'} ${checked ? CHOSEN_TILE : `${OTHER_TILE} hover:border-neutral-600`}`}
             >
               <input
                 type="radio"
@@ -58,7 +58,6 @@ export function ModeSelector({ legend, onChoose, compact = false }: ModeSelector
 
 export function ModeDisplay({ legend }: { readonly legend: string }) {
   const current = useSelector((state: RootState) => state.session.mode)
-  const shown = MODES.includes(current) ? MODES : [...MODES, current]
 
   return (
     <div className="w-full">
@@ -69,8 +68,8 @@ export function ModeDisplay({ legend }: { readonly legend: string }) {
         <p className={LEGEND}>
           {legend} <span className="font-normal text-neutral-500">(chosen by the host)</span>
         </p>
-        <div className="grid grid-cols-2 gap-2">
-          {shown.map((mode) => (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {MODES.map((mode) => (
             <div
               key={mode}
               data-mode={mode}

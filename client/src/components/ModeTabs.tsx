@@ -54,7 +54,7 @@ export function ModeTabs({ selected, panelId, onSelect }: ModeTabsProps) {
             aria-controls={panelId}
             tabIndex={active ? 0 : -1}
             onClick={() => onSelect(mode)}
-            className={`flex-1 rounded-md px-3 py-1.5 font-sans text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-crt-accent ${active ? 'bg-crt-accent text-black' : 'text-neutral-300 hover:text-crt-accent'}`}
+            className={`flex-1 rounded-md px-2 py-1.5 whitespace-nowrap font-sans text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-crt-accent ${active ? 'bg-crt-accent text-black' : 'text-neutral-300 hover:text-crt-accent'}`}
           >
             {MODE_TEXT[mode].name}
           </button>
