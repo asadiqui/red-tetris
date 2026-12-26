@@ -7,6 +7,7 @@ import type {
   Ack,
   BonusClientToServerEvents,
   BonusGameRoundData,
+  BonusGameOverPayload,
   BonusRoomJoinData,
   BonusServerToClientEvents,
   BonusMode,
@@ -132,8 +133,8 @@ describe('Socket.IO room membership', () => {
     baseUrl = `http://127.0.0.1:${address.port}`
   }
 
-  async function client() {
-    const socket = await connect(baseUrl)
+  async function client(address?: string, forwardedFor?: string) {
+    const socket = await connect(baseUrl, address, forwardedFor)
     clients.push(socket)
     return socket
   }
@@ -997,5 +998,150 @@ describe('Socket.IO room membership', () => {
       expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-1', playerName: 'Alice', score: 40 }),
       expect.objectContaining({ roundId: started.data.roundId, playerId: 'server-player-2', playerName: 'Bob', score: 0 }),
     ])
+  })
+
+  it('does not end a Classic round when a solo player reports a line clear', async () => {
+    await setup()
+    const solo = await client()
+    await join(solo, 'classic-solo-score-join', 'classic-solo-score', 'Solo')
+    const started = await start(solo, 'classic-solo-score-start')
+    if (!started.ok) throw new Error('Expected the Classic round to start')
+
+    const noEarlyGameOver = expectNoEvent(solo, 'game:over')
+    expect(await reportLines(solo, 'classic-solo-score-clear', started.data.roundId, 'classic-solo-score-event', 1))
+      .toMatchObject({ ok: true, data: { scoreAwarded: 40, totalScore: 40 } })
+    expect(await noEarlyGameOver).toBe(true)
+  })
+
+  it('applies Score Rush levels before a clear, ignores duplicate clear scores, and resets on restart', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    await join(alice, 'rush-level-alice-join', 'rush-level', 'Alice')
+    await join(bob, 'rush-level-bob-join', 'rush-level', 'Bob')
+    expect(await setMode(alice, 'rush-level-set', 'score_rush')).toEqual({
+      ok: true,
+      data: { mode: 'score_rush' },
+    })
+    const started = await start(alice, 'rush-level-start')
+    if (!started.ok) throw new Error('Expected Score Rush round to start')
+
+    expect(await reportLines(alice, 'rush-level-4-a', started.data.roundId, 'rush-level-e-4-a', 4))
+      .toMatchObject({ ok: true, data: { scoreAwarded: 1200, totalScore: 1200 } })
+    expect(await reportLines(alice, 'rush-level-4-b', started.data.roundId, 'rush-level-e-4-b', 4))
+      .toMatchObject({ ok: true, data: { scoreAwarded: 1200, totalScore: 2400 } })
+    expect(await reportLines(alice, 'rush-level-1-a', started.data.roundId, 'rush-level-e-1-a', 1))
+      .toMatchObject({ ok: true, data: { scoreAwarded: 40, totalScore: 2440 } })
+
+    const accepted = await reportLines(alice, 'rush-level-crossing', started.data.roundId, 'rush-level-e-crossing', 2)
+    expect(accepted).toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 2540 } })
+    const noDuplicateUpdate = expectNoEvent(bob, 'score:updated')
+    expect(await reportLines(alice, 'rush-level-crossing-retry', started.data.roundId, 'rush-level-e-crossing', 4))
+      .toEqual(accepted)
+    expect(await noDuplicateUpdate).toBe(true)
+    expect(await reportLines(alice, 'rush-level-after-crossing', started.data.roundId, 'rush-level-e-after-crossing', 1))
+      .toMatchObject({ ok: true, data: { scoreAwarded: 80, totalScore: 2620 } })
+
+    const roundOver = listen<BonusGameOverPayload>(bob, 'game:over')
+    await topOut(bob, 'rush-level-bob-out', started.data.roundId, 'rush-level-bob-out-event')
+    expect(await roundOver).toEqual({
+      roundId: started.data.roundId,
+      reason: 'highest_score',
+      winner: { playerId: 'server-player-1', playerName: 'Alice' },
+    })
+    const restarted = await restart(alice, 'rush-level-restart')
+    if (!restarted.ok) throw new Error('Expected Score Rush restart')
+    expect(restarted.data.mode).toBe('score_rush')
+    expect(await reportLines(alice, 'rush-level-reset-clear', restarted.data.roundId, 'rush-level-reset-event', 1))
+      .toEqual({ ok: true, data: { penaltyCount: 0, scoreAwarded: 40, totalScore: 40 } })
+  })
+
+  it('keeps a Score Rush round running while its only active player is behind, then ends after an accepted clear', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    await join(alice, 'rush-chase-alice-join', 'rush-chase', 'Alice')
+    await join(bob, 'rush-chase-bob-join', 'rush-chase', 'Bob')
+    await setMode(alice, 'rush-chase-set', 'score_rush')
+    const started = await start(alice, 'rush-chase-start')
+    if (!started.ok) throw new Error('Expected Score Rush round to start')
+    await reportLines(bob, 'rush-chase-bob-score', started.data.roundId, 'rush-chase-bob-score-event', 2)
+
+    const noEarlyGameOver = expectNoEvent(alice, 'game:over')
+    await topOut(bob, 'rush-chase-bob-out', started.data.roundId, 'rush-chase-bob-out-event')
+    expect(await noEarlyGameOver).toBe(true)
+
+    const eventOrder: string[] = []
+    const scoreUpdated = listen<ScoreUpdatedPayload>(alice, 'score:updated').then((event) => {
+      eventOrder.push('score:updated')
+      return event
+    })
+    const gameOver = listen<BonusGameOverPayload>(alice, 'game:over').then((event) => {
+      eventOrder.push('game:over')
+      return event
+    })
+    expect(await reportLines(alice, 'rush-chase-alice-score', started.data.roundId, 'rush-chase-alice-score-event', 2))
+      .toEqual({ ok: true, data: { penaltyCount: 1, scoreAwarded: 100, totalScore: 100 } })
+    expect(await scoreUpdated).toMatchObject({ totalScore: 100 })
+    expect(await gameOver).toEqual({
+      roundId: started.data.roundId,
+      reason: 'highest_score',
+      winner: { playerId: 'server-player-1', playerName: 'Alice' },
+    })
+    expect(eventOrder).toEqual(['score:updated', 'game:over'])
+  })
+
+  it('lets the highest-scoring topped-out player win, but a departing high scorer forfeits', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    await join(alice, 'rush-topout-alice-join', 'rush-topout', 'Alice')
+    await join(bob, 'rush-topout-bob-join', 'rush-topout', 'Bob')
+    await setMode(alice, 'rush-topout-set', 'score_rush')
+    const started = await start(alice, 'rush-topout-start')
+    if (!started.ok) throw new Error('Expected Score Rush round to start')
+    await reportLines(bob, 'rush-topout-bob-score', started.data.roundId, 'rush-topout-bob-score-event', 2)
+    await reportLines(alice, 'rush-topout-alice-score', started.data.roundId, 'rush-topout-alice-score-event', 1)
+
+    const gameOver = listen<BonusGameOverPayload>(alice, 'game:over')
+    await topOut(bob, 'rush-topout-bob-out', started.data.roundId, 'rush-topout-bob-out-event')
+    await topOut(alice, 'rush-topout-alice-out', started.data.roundId, 'rush-topout-alice-out-event')
+    expect(await gameOver).toEqual({
+      roundId: started.data.roundId,
+      reason: 'highest_score',
+      winner: { playerId: 'server-player-2', playerName: 'Bob' },
+    })
+
+    const carol = await client()
+    const dave = await client()
+    await join(carol, 'rush-forfeit-carol-join', 'rush-forfeit', 'Carol')
+    await join(dave, 'rush-forfeit-dave-join', 'rush-forfeit', 'Dave')
+    await setMode(carol, 'rush-forfeit-set', 'score_rush')
+    const forfeitRound = await start(carol, 'rush-forfeit-start')
+    if (!forfeitRound.ok) throw new Error('Expected Score Rush round to start')
+    await reportLines(dave, 'rush-forfeit-dave-score', forfeitRound.data.roundId, 'rush-forfeit-dave-score-event', 4)
+    const forfeitedWinner = listen<BonusGameOverPayload>(carol, 'game:over')
+    await leave(dave, 'rush-forfeit-dave-leave')
+    expect(await forfeitedWinner).toEqual({
+      roundId: forfeitRound.data.roundId,
+      reason: 'highest_score',
+      winner: { playerId: 'server-player-3', playerName: 'Carol' },
+    })
+
+    const erin = await client()
+    const frank = await client()
+    await join(erin, 'rush-disconnect-erin-join', 'rush-disconnect', 'Erin')
+    await join(frank, 'rush-disconnect-frank-join', 'rush-disconnect', 'Frank')
+    await setMode(erin, 'rush-disconnect-set', 'score_rush')
+    const disconnectRound = await start(erin, 'rush-disconnect-start')
+    if (!disconnectRound.ok) throw new Error('Expected Score Rush round to start')
+    await reportLines(frank, 'rush-disconnect-frank-score', disconnectRound.data.roundId, 'rush-disconnect-frank-score-event', 4)
+    const disconnectWinner = listen<BonusGameOverPayload>(erin, 'game:over')
+    frank.disconnect()
+    expect(await disconnectWinner).toEqual({
+      roundId: disconnectRound.data.roundId,
+      reason: 'highest_score',
+      winner: { playerId: 'server-player-5', playerName: 'Erin' },
+    })
   })
 })

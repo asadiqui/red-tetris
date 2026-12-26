@@ -2,6 +2,7 @@ import type {
   Ack,
   AckFailure,
   BonusClientToServerEvents,
+  BonusGameOverPayload,
   BonusGameRoundData,
   BonusLinesClearedData,
   BonusMode,
@@ -9,7 +10,6 @@ import type {
   BonusServerToClientEvents,
   RoomModeData,
   RoomSetModePayload,
-  GameOverPayload,
   LineClearCount,
   PieceRequestData,
   PieceType,
@@ -29,7 +29,7 @@ type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 type AcceptedLineClear = { result: BonusLinesClearedData }
 type PlayerRoundScore = { playerId: string; playerName: string; score: number; linesCleared: number }
-type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
+type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; eliminatedOrder: Map<string, number>; nextEliminationOrder: number; persisted: boolean }
 
 export type PieceTypePicker = () => PieceType
 
@@ -402,6 +402,10 @@ export function registerRoomHandlers(
           scoreAwarded,
           totalScore: playerScore.score,
         })
+        const gameOver = scoreState.mode === 'score_rush'
+          ? finishRoundIfEnded(game, scoreStore)
+          : null
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: result }
       })
     })
@@ -432,6 +436,11 @@ export function registerRoomHandlers(
         eventsForPlayer.add(payload.eventId)
         events.set(player.playerId, eventsForPlayer)
         topOutEventIds.set(game, events)
+        const scoreState = roundScores.get(game)
+        if (scoreState?.roundId === payload.roundId) {
+          scoreState.nextEliminationOrder += 1
+          scoreState.eliminatedOrder.set(player.playerId, scoreState.nextEliminationOrder)
+        }
         io.to(transportRoom(game.room)).emit('player:eliminated', {
           roundId: payload.roundId,
           ...player.toSummary(),
@@ -476,14 +485,56 @@ function beginScoreRound(game: Game): void {
       linesCleared: 0,
     }])),
     events: new Map(),
+    eliminatedOrder: new Map(),
+    nextEliminationOrder: 0,
     persisted: false,
   })
 }
 
-function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = false): GameOverPayload | null {
+function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = false): BonusGameOverPayload | null {
   const roundId = game.roundId
   if (game.phase !== 'running' || roundId === null) return null
   const activePlayers = game.players.filter((player) => player.active)
+
+  const scoreState = roundScores.get(game)
+  if (scoreState?.roundId === roundId && scoreState.mode === 'score_rush' && game.roundPlayerCount >= 2) {
+    if (activePlayers.length >= 2) return null
+
+    let winner: Player | null = null
+    if (activePlayers.length === 1) {
+      const candidate = activePlayers[0]!
+      const candidateScore = scoreState.players.get(candidate.playerId)?.score ?? 0
+      const bestOtherScore = game.players
+        .filter((player) => player !== candidate)
+        .reduce((best, player) => Math.max(best, scoreState.players.get(player.playerId)?.score ?? 0), -1)
+      if (bestOtherScore > candidateScore) return null
+      winner = candidate
+    } else if (game.players.length > 0) {
+      winner = game.players.reduce((best, player) => {
+        if (best === null) return player
+        const playerScore = scoreState.players.get(player.playerId)?.score ?? 0
+        const bestScore = scoreState.players.get(best.playerId)?.score ?? 0
+        if (playerScore > bestScore) return player
+        if (playerScore < bestScore) return best
+        return (scoreState.eliminatedOrder.get(player.playerId) ?? 0) >
+          (scoreState.eliminatedOrder.get(best.playerId) ?? 0)
+          ? player
+          : best
+      }, null as Player | null)
+    }
+
+    if (winner) {
+      game.finishRound('highest_score', winner.playerId)
+      persistRoundScores(game, roundId, scoreStore)
+      return { roundId, reason: 'highest_score', winner: winner.toSummary() }
+    }
+
+    // An empty room has no recipient for game:over, but completed results still persist.
+    game.finishRound('no_active_players', null)
+    persistRoundScores(game, roundId, scoreStore)
+    return null
+  }
+
   if (activePlayers.length > 1) return null
 
   const reason = activePlayers.length === 1
@@ -493,6 +544,13 @@ function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = fal
       : 'no_active_players'
   const winnerId = reason === 'last_player' ? activePlayers[0].playerId : null
   game.finishRound(reason, winnerId)
+  persistRoundScores(game, roundId, scoreStore)
+  return reason === 'last_player'
+    ? { roundId, reason, winner: activePlayers[0].toSummary() }
+    : { roundId, reason, winner: null }
+}
+
+function persistRoundScores(game: Game, roundId: string, scoreStore: ScoreStore): void {
   const scoreState = roundScores.get(game)
   if (scoreState && !scoreState.persisted) {
     scoreState.persisted = true
@@ -511,9 +569,6 @@ function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = fal
         process.stderr.write(`Failed to persist completed round scores: ${error instanceof Error ? error.message : String(error)}\n`)
       })
   }
-  return reason === 'last_player'
-    ? { roundId, reason, winner: activePlayers[0].toSummary() }
-    : { roundId, reason, winner: null }
 }
 
 function toRoomPlayer(player: Player) {
