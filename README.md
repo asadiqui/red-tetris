@@ -6,7 +6,7 @@ Red Tetris is a two-person, browser-based multiplayer Tetris project. The offici
 
 The game runs at https://red-tetris-ve9b.onrender.com/. Create a room and share its code, or open `https://red-tetris-ve9b.onrender.com/<room>/<player_name>` directly.
 
-It is hosted on Render's free plan, using the root `Dockerfile`. The server sleeps after 15 minutes without traffic, so the first visit afterwards can take about a minute to load. A restart or a new deploy ends running rounds and clears the leaderboard.
+It is hosted on Render's free plan, using the root `Dockerfile`. The server sleeps after 15 minutes without traffic, so the first visit afterwards can take about a minute to load. Each sleep, restart or new deploy ends any running round and clears the leaderboard.
 
 ## Current state
 
