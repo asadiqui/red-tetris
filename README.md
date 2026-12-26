@@ -61,7 +61,7 @@ The production server stores scores in the ignored `server/data/scores.json` fil
 
 ### Leaderboard API
 
-`GET /leaderboard.json` returns up to ten results by default. Use `?limit=1` through `?limit=50` to choose another page size. Results sort by score descending, then completion time, round ID, and player ID ascending; ties are stable even though IDs are not included in the response. The JSON response contains only `playerName`, `score`, `completedAt`, and `mode` for each entry. An empty board returns `{ "entries": [] }`. Invalid or repeated `limit` values return HTTP 400 with a `BAD_REQUEST` error; a storage read failure returns HTTP 500 with a generic `INTERNAL_ERROR` message.
+`GET /leaderboard.json` returns up to ten Classic results by default. Use `?mode=classic`, `?mode=increased_gravity`, or `?mode=score_rush` to select a mode, and `?limit=1` through `?limit=50` to choose another page size. Only results for the selected mode are returned; each mode retains its own top 50. Results sort by score descending, then completion time, round ID, and player ID ascending; ties are stable even though IDs are not included in the response. The JSON response contains only `playerName`, `score`, `completedAt`, and `mode` for each entry. A mode with no results returns `{ "entries": [] }`. Invalid or repeated `mode` or `limit` values return HTTP 400 with a `BAD_REQUEST` error; a storage read failure returns HTTP 500 with a generic `INTERNAL_ERROR` message.
 
 Example response:
 
