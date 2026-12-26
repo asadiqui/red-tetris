@@ -177,6 +177,25 @@ describe("HTTP client serving", () => {
     ).toBe("GET, HEAD");
   });
 
+  it("sets the security headers on the page, static files, JSON, and errors", async () => {
+    const baseUrl = await setup();
+    const responses = [
+      await fetch(baseUrl),
+      await fetch(`${baseUrl}/assets/app.js`),
+      await fetch(`${baseUrl}/leaderboard.json`),
+      await fetch(`${baseUrl}/assets/missing.js`),
+      await fetch(baseUrl, { method: "POST" }),
+    ];
+
+    for (const response of responses) {
+      expect(response.headers.get("content-security-policy")).toBe(
+        "default-src 'self'; connect-src 'self' ws: wss:; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+      );
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    }
+  });
+
   it("reports a missing client build without failing server startup", async () => {
     const baseUrl = await setup(false);
     const unavailable = await fetch(baseUrl);

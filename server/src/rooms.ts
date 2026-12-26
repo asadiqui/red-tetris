@@ -16,6 +16,7 @@ import type {
   Spectrum,
 } from '@red-tetris/shared'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
@@ -34,11 +35,37 @@ type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, 
 export type PieceTypePicker = () => PieceType
 
 const transportRoom = (room: string) => `red-tetris:${room}`
+
+function connectionAddress(socket: ServerSocket): string {
+  // Render's Cloudflare edge supplies the single client address here; X-Forwarded-For is caller-controlled.
+  const cloudflareAddress = socket.handshake.headers['cf-connecting-ip']
+  if (typeof cloudflareAddress === 'string' && isIP(cloudflareAddress.trim())) {
+    return cloudflareAddress.trim()
+  }
+  const socketAddress = socket.handshake.address.trim()
+  return isIP(socketAddress) ? socketAddress : 'unknown-address'
+}
+
 const PIECE_TYPES: readonly PieceType[] = ['I', 'J', 'L', 'O', 'S', 'T', 'Z']
 const MAX_PIECE_LOOKAHEAD = 64
 const MAX_PIECES_PER_ROUND = 4096
 export const MAX_CACHED_COMMANDS_PER_SOCKET = 16_384
 export const MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND = 4096
+export const MAX_COMMANDS_PER_SECOND = 120
+export const MAX_CONNECTIONS_PER_ADDRESS = 50
+export const MAX_ACTIVE_ROOMS = 500
+
+export interface ServerLimits {
+  maxCommandsPerSecond: number
+  maxConnectionsPerAddress: number
+  maxRooms: number
+}
+
+export const DEFAULT_SERVER_LIMITS: Readonly<ServerLimits> = {
+  maxCommandsPerSecond: MAX_COMMANDS_PER_SECOND,
+  maxConnectionsPerAddress: MAX_CONNECTIONS_PER_ADDRESS,
+  maxRooms: MAX_ACTIVE_ROOMS,
+}
 const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 const roundScores = new WeakMap<Game, RoundScoreState>()
 
@@ -79,12 +106,32 @@ export function registerRoomHandlers(
   createPlayerId: () => string,
   createRoundId: () => string = randomUUID,
   pickPieceType: PieceTypePicker = randomPieceType,
+  limits: Readonly<ServerLimits> = DEFAULT_SERVER_LIMITS,
 ): void {
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
   const spectrumSequences = new WeakMap<Game, Map<string, number>>()
+  const connectionsByAddress = new Map<string, number>()
 
   io.on('connection', (socket: ServerSocket) => {
+    const address = connectionAddress(socket)
+    const existingConnections = connectionsByAddress.get(address) ?? 0
+    if (existingConnections >= limits.maxConnectionsPerAddress) {
+      socket.disconnect(true)
+      return
+    }
+    connectionsByAddress.set(address, existingConnections + 1)
+    let rateWindowStartedAt = Date.now()
+    let commandsInWindow = 0
+    const rateLimited = () => {
+      const now = Date.now()
+      if (now - rateWindowStartedAt >= 1000 || now < rateWindowStartedAt) {
+        rateWindowStartedAt = now
+        commandsInWindow = 0
+      }
+      commandsInWindow += 1
+      return commandsInWindow > limits.maxCommandsPerSecond
+    }
     const requests = new Map<string, RequestCacheEntry>()
 
     const runCommand = <TData>(
@@ -94,6 +141,10 @@ export function registerRoomHandlers(
       action: () => Promise<Ack<TData>>,
     ) => {
       if (typeof ack !== 'function') return
+      if (rateLimited()) {
+        ack(failure(new DomainError('BAD_REQUEST', 'Command rate limit exceeded')))
+        return
+      }
       let requestId: string
       try {
         validateRequestId(payload)
@@ -139,7 +190,11 @@ export function registerRoomHandlers(
         }
 
         const candidate = new Game(payload.room)
-        const game = games.get(candidate.room) ?? candidate
+        const existingGame = games.get(candidate.room)
+        if (!existingGame && games.size >= limits.maxRooms) {
+          throw new DomainError('BAD_REQUEST', 'Server room capacity reached')
+        }
+        const game = existingGame ?? candidate
         const player = new Player({ playerId: createPlayerId(), playerName: payload.playerName, room: game.room })
         game.addPlayer(player)
         games.set(game.room, game)
@@ -239,6 +294,10 @@ export function registerRoomHandlers(
 
     socket.on('piece:request', (payload, ack) => {
       if (typeof ack !== 'function') return
+      if (rateLimited()) {
+        ack(failure(new DomainError('BAD_REQUEST', 'Command rate limit exceeded')))
+        return
+      }
       try {
         const membership = memberships.get(socket.id)
         if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
@@ -453,6 +512,9 @@ export function registerRoomHandlers(
     })
 
     socket.on('disconnect', () => {
+      const remainingConnections = (connectionsByAddress.get(address) ?? 1) - 1
+      if (remainingConnections <= 0) connectionsByAddress.delete(address)
+      else connectionsByAddress.set(address, remainingConnections)
       const membership = memberships.get(socket.id)
       if (!membership) return
       const { game, player } = membership

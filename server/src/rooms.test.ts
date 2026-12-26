@@ -25,6 +25,7 @@ import type {
 import { createGameServer } from './index.js'
 import { MAX_CACHED_COMMANDS_PER_SOCKET, MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND } from './rooms.js'
 import { JsonScoreStore, type ScoreStore } from './bonus/score-store.js'
+import type { ServerLimits } from './rooms.js'
 
 type TestClient = ClientSocket<BonusServerToClientEvents, BonusClientToServerEvents>
 
@@ -38,8 +39,12 @@ function listen<T>(socket: TestClient, event: string, timeout = 2_000): Promise<
   })
 }
 
-function connect(url: string): Promise<TestClient> {
-  const socket = createClient<BonusServerToClientEvents, BonusClientToServerEvents>(url, { autoConnect: false, forceNew: true })
+function connect(url: string, address = '198.51.100.1', forwardedFor = '203.0.113.250'): Promise<TestClient> {
+  const socket = createClient<BonusServerToClientEvents, BonusClientToServerEvents>(url, {
+    autoConnect: false,
+    forceNew: true,
+    extraHeaders: { 'cf-connecting-ip': address, 'x-forwarded-for': forwardedFor },
+  })
   return new Promise((resolve, reject) => {
     socket.once('connect', () => resolve(socket))
     socket.once('connect_error', reject)
@@ -113,7 +118,7 @@ describe('Socket.IO room membership', () => {
     }
   })
 
-  async function setup(scoreFileIsDirectory = false, providedScoreStore?: ScoreStore) {
+  async function setup(scoreFileIsDirectory = false, providedScoreStore?: ScoreStore, limits?: Partial<ServerLimits>) {
     scoreDirectory = await mkdtemp(joinPath(tmpdir(), 'red-tetris-room-scores-'))
     let id = 0
     let round = 0
@@ -126,6 +131,7 @@ describe('Socket.IO room membership', () => {
       () => pieceTypes[piece++ % pieceTypes.length],
       undefined,
       activeScoreStore,
+      limits,
     )
     await new Promise<void>((resolve) => currentServer!.httpServer.listen(0, '127.0.0.1', resolve))
     const address = currentServer.httpServer.address()
@@ -645,7 +651,7 @@ describe('Socket.IO room membership', () => {
     expect(await noEliminatedPenalty).toBe(true)
     expect(await noCrossRoomPenalty).toBe(true)
 
-    const gameOver = listen<GameOverPayload>(bob, 'game:over')
+    const gameOver = listen<BonusGameOverPayload>(bob, 'game:over')
     expect(await topOut(alice, 'lines-alice-topout', redRound.roundId, 'lines-alice-event'))
       .toEqual({ ok: true, data: {} })
     expect(await gameOver).toMatchObject({ reason: 'last_player', winner: { playerName: 'Bob' } })
@@ -838,7 +844,7 @@ describe('Socket.IO room membership', () => {
   })
 
   it('caps unique command acknowledgements per socket without evicting retry history', async () => {
-    await setup()
+    await setup(false, undefined, { maxCommandsPerSecond: 20_000 })
     const socket = await client()
 
     for (let offset = 0; offset < MAX_CACHED_COMMANDS_PER_SOCKET; offset += 256) {
@@ -855,7 +861,7 @@ describe('Socket.IO room membership', () => {
   })
 
   it('caps line-clear event history per player per round while replaying accepted events', async () => {
-    await setup()
+    await setup(false, undefined, { maxCommandsPerSecond: 20_000 })
     const host = await client()
     const bob = await client()
     await join(host, 'line-cache-join', 'line-cache', 'Host')
@@ -1143,5 +1149,64 @@ describe('Socket.IO room membership', () => {
       reason: 'highest_score',
       winner: { playerId: 'server-player-5', playerName: 'Erin' },
     })
+  })
+
+  it('limits commands per socket, including piece requests, without rate-limiting another socket', async () => {
+    await setup(false, undefined, { maxCommandsPerSecond: 2 })
+    const first = await client('198.51.100.10')
+    await join(first, 'rate-first-join', 'rate-first', 'First')
+    const started = await start(first, 'rate-first-start')
+    expect(started).toMatchObject({ ok: true })
+    expect(await requestPieces(first, {
+      roundId: started.ok ? started.data.roundId : '',
+      fromIndex: 0,
+      count: 1,
+    })).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST', message: 'Command rate limit exceeded' } })
+    await new Promise<void>((resolve) => setTimeout(resolve, 1010))
+    expect(await requestPieces(first, {
+      roundId: started.ok ? started.data.roundId : '',
+      fromIndex: 0,
+      count: 1,
+    })).toMatchObject({ ok: true })
+
+    const second = await client('198.51.100.11')
+    await join(second, 'rate-second-join', 'rate-second', 'Second')
+    expect(await start(second, 'rate-second-start')).toMatchObject({ ok: true })
+  })
+
+  it('limits connections by trusted client address and releases a slot on disconnect', async () => {
+    await setup(false, undefined, { maxConnectionsPerAddress: 2 })
+    const first = await client('198.51.100.20', '192.0.2.10')
+    const second = await client('198.51.100.20', '192.0.2.11')
+    const rejected = await client('198.51.100.20', '192.0.2.12')
+    if (rejected.connected) {
+      await new Promise<void>((resolve) => rejected.once('disconnect', () => resolve()))
+    }
+    expect(rejected.connected).toBe(false)
+
+    const otherAddress = await client('198.51.100.21')
+    expect(otherAddress.connected).toBe(true)
+    first.disconnect()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    const replacement = await client('198.51.100.20')
+    expect(replacement.connected).toBe(true)
+    expect(second.connected).toBe(true)
+  })
+
+  it('limits total rooms, allows joining an existing room at capacity, and frees a room when empty', async () => {
+    await setup(false, undefined, { maxRooms: 1 })
+    const first = await client('198.51.100.30')
+    const second = await client('198.51.100.31')
+    const third = await client('198.51.100.32')
+    expect(await join(first, 'rooms-first-join', 'only-room', 'First')).toMatchObject({ ok: true })
+    expect(await join(second, 'rooms-existing-join', 'only-room', 'Second')).toMatchObject({ ok: true })
+    expect(await join(third, 'rooms-full-join', 'another-room', 'Third')).toMatchObject({
+      ok: false,
+      error: { code: 'BAD_REQUEST', message: 'Server room capacity reached' },
+    })
+
+    await leave(first, 'rooms-first-leave')
+    await leave(second, 'rooms-second-leave')
+    expect(await join(third, 'rooms-after-empty', 'another-room', 'Third')).toMatchObject({ ok: true })
   })
 })
