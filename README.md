@@ -80,7 +80,7 @@ Example response:
 
 ### Bonus room modes
 
-Rooms default to `classic`. The host can select `classic` or `increased_gravity` with `room:setMode` while the room is waiting or over; members receive `room:modeChanged`, and later joiners and round start/restart payloads receive the selected mode. The server validates host permission and phase, retains the selection for the room, and stores the mode with completed scores. Under the agreed contract, `increased_gravity` means a 250 ms drop interval instead of the classic 500 ms; applying that interval is client work. See section 9.4 of [`docs/protocol.md`](docs/protocol.md).
+Rooms default to `classic`. The host can select `classic`, `increased_gravity`, or `score_rush` with `room:setMode` while the room is waiting or over; members receive `room:modeChanged`, and later joiners and round start/restart payloads receive the selected mode. The server validates host permission and phase, retains the selection for the room, and stores the mode with completed scores. Under the agreed contract, `increased_gravity` means a 250 ms drop interval instead of the classic 500 ms; applying that interval is client work. In Score Rush, the server scores accepted clears at the player's pre-clear level and ends multiplayer rounds by score after top-outs, departures, and clears; solo rounds retain the solo top-out rule. See sections 9.4–9.5 of [`docs/protocol.md`](docs/protocol.md).
 
 GitHub Actions (`.github/workflows/ci.yml`) runs `npm ci`, `npm run typecheck`, `npm run lint`, `npm run format:check --workspace=client`, `npm run coverage` and `npm run build` on every pull request and on pushes to `main`, using the Node version in `.nvmrc`. A coverage result below the thresholds fails the run.
 

@@ -1,4 +1,4 @@
-import { MAX_PLAYERS_PER_ROOM, type BonusMode, type GameOverReason, type PieceDescriptor, type PlayerSummary, type RoomPhase } from '@red-tetris/shared'
+import { MAX_PLAYERS_PER_ROOM, type BonusGameOverReason, type BonusMode, type PieceDescriptor, type PlayerSummary, type RoomPhase } from '@red-tetris/shared'
 import { DomainError } from './domain-error.js'
 import { Piece } from './piece.js'
 import { Player } from './player.js'
@@ -66,7 +66,7 @@ export class Game {
   /** Change room mode as an authorized host while no round is running. */
   setMode(actorPlayerId: string, mode: unknown): BonusMode {
     this.#assertHost(actorPlayerId)
-    if (mode !== 'classic' && mode !== 'increased_gravity') {
+    if (mode !== 'classic' && mode !== 'increased_gravity' && mode !== 'score_rush') {
       throw new DomainError('BAD_REQUEST', 'Unsupported room mode')
     }
     if (this.#phase === 'running') {
@@ -131,7 +131,7 @@ export class Game {
     this.#beginRound(roundId)
   }
 
-  finishRound(reason: GameOverReason, winnerPlayerId: string | null): void {
+  finishRound(reason: BonusGameOverReason, winnerPlayerId: string | null): void {
     if (this.#phase !== 'running') {
       throw new DomainError('GAME_NOT_RUNNING', 'Game is not running')
     }
@@ -151,6 +151,8 @@ export class Game {
         ? activePlayers.length === 0 && winner === null
         : reason === 'solo_top_out'
           ? this.#roundPlayerCount === 1 && activePlayers.length === 0 && winner === null
+          : reason === 'highest_score'
+            ? this.#mode === 'score_rush' && this.#roundPlayerCount >= 2 && activePlayers.length <= 1 && winner !== null
           : false
     if (!validResult) {
       throw new DomainError('BAD_REQUEST', 'Winner and game-over reason do not match the current room state')
