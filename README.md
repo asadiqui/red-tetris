@@ -8,6 +8,28 @@ The game runs at https://red-tetris-ve9b.onrender.com/. Create a room and share 
 
 It is hosted on Render's free plan, using the root `Dockerfile`. The server sleeps after 15 minutes without traffic, so the first visit afterwards can take about a minute to load. Each sleep, restart or new deploy ends any running round and clears the leaderboard.
 
+## Run with Docker
+
+Only Docker is needed. From the repository root:
+
+```bash
+docker build -t red-tetris .
+docker run --rm --name red-tetris -p 3004:3004 red-tetris
+```
+
+Open http://localhost:3004, and stop the game with `docker stop red-tetris`. If port 3004 is in use, pass `-p 8080:3004` and open http://localhost:8080 instead. The leaderboard is lost when the container stops.
+
+The game image has no test tools. Build the Dockerfile's `build` stage to run the tests and checks:
+
+```bash
+docker build --target build -t red-tetris-tests .
+docker run --rm red-tetris-tests npm test
+docker run --rm red-tetris-tests npm run coverage
+docker run --rm red-tetris-tests npm run lint
+```
+
+Run them one at a time: each test run already uses several CPU cores.
+
 ## Current state
 
 The repository uses npm workspaces for the client, server, and shared protocol package. The React/Vite client is owned by Teammate B. The Node server serves the production SPA and its built static assets, provides a health endpoint, and handles Socket.IO room, lifecycle, piece, spectrum, and penalty events.
