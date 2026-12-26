@@ -8,6 +8,7 @@
 
 @theme {
   --font-display: 'Press Start 2P', 'Chakra Petch', ui-sans-serif, system-ui, sans-serif;
+  --font-display--font-feature-settings: 'liga' 0;
   --font-sans: 'Chakra Petch', ui-sans-serif, system-ui, sans-serif;
 
   --color-crt-bg: #0b0b0b;
