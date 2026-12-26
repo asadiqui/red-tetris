@@ -2,6 +2,7 @@ import type {
   Ack,
   AckFailure,
   BonusClientToServerEvents,
+  BonusGameOverPayload,
   BonusGameRoundData,
   BonusLinesClearedData,
   BonusMode,
@@ -9,13 +10,13 @@ import type {
   BonusServerToClientEvents,
   RoomModeData,
   RoomSetModePayload,
-  GameOverPayload,
   LineClearCount,
   PieceRequestData,
   PieceType,
   Spectrum,
 } from '@red-tetris/shared'
 import { createHash, randomInt, randomUUID } from 'node:crypto'
+import { isIP } from 'node:net'
 import { Server, type Socket } from 'socket.io'
 import { DomainError, Game, Player } from './domain/index.js'
 import { validateOpaqueId } from './domain/validation.js'
@@ -29,16 +30,42 @@ type Membership = { game: Game; player: Player }
 type RequestCacheEntry = { fingerprint: string; result: Promise<unknown> }
 type AcceptedLineClear = { result: BonusLinesClearedData }
 type PlayerRoundScore = { playerId: string; playerName: string; score: number; linesCleared: number }
-type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; persisted: boolean }
+type RoundScoreState = { roundId: string; mode: BonusMode; players: Map<string, PlayerRoundScore>; events: Map<string, Map<string, AcceptedLineClear>>; eliminatedOrder: Map<string, number>; nextEliminationOrder: number; persisted: boolean }
 
 export type PieceTypePicker = () => PieceType
 
 const transportRoom = (room: string) => `red-tetris:${room}`
+
+function connectionAddress(socket: ServerSocket): string {
+  // Render's Cloudflare edge supplies the single client address here; X-Forwarded-For is caller-controlled.
+  const cloudflareAddress = socket.handshake.headers['cf-connecting-ip']
+  if (typeof cloudflareAddress === 'string' && isIP(cloudflareAddress.trim())) {
+    return cloudflareAddress.trim()
+  }
+  const socketAddress = socket.handshake.address.trim()
+  return isIP(socketAddress) ? socketAddress : 'unknown-address'
+}
+
 const PIECE_TYPES: readonly PieceType[] = ['I', 'J', 'L', 'O', 'S', 'T', 'Z']
 const MAX_PIECE_LOOKAHEAD = 64
 const MAX_PIECES_PER_ROUND = 4096
 export const MAX_CACHED_COMMANDS_PER_SOCKET = 16_384
 export const MAX_LINE_CLEAR_EVENTS_PER_PLAYER_PER_ROUND = 4096
+export const MAX_COMMANDS_PER_SECOND = 120
+export const MAX_CONNECTIONS_PER_ADDRESS = 50
+export const MAX_ACTIVE_ROOMS = 500
+
+export interface ServerLimits {
+  maxCommandsPerSecond: number
+  maxConnectionsPerAddress: number
+  maxRooms: number
+}
+
+export const DEFAULT_SERVER_LIMITS: Readonly<ServerLimits> = {
+  maxCommandsPerSecond: MAX_COMMANDS_PER_SECOND,
+  maxConnectionsPerAddress: MAX_CONNECTIONS_PER_ADDRESS,
+  maxRooms: MAX_ACTIVE_ROOMS,
+}
 const topOutEventIds = new WeakMap<Game, Map<string, Set<string>>>()
 const roundScores = new WeakMap<Game, RoundScoreState>()
 
@@ -79,12 +106,32 @@ export function registerRoomHandlers(
   createPlayerId: () => string,
   createRoundId: () => string = randomUUID,
   pickPieceType: PieceTypePicker = randomPieceType,
+  limits: Readonly<ServerLimits> = DEFAULT_SERVER_LIMITS,
 ): void {
   const games = new Map<string, Game>()
   const memberships = new Map<string, Membership>()
   const spectrumSequences = new WeakMap<Game, Map<string, number>>()
+  const connectionsByAddress = new Map<string, number>()
 
   io.on('connection', (socket: ServerSocket) => {
+    const address = connectionAddress(socket)
+    const existingConnections = connectionsByAddress.get(address) ?? 0
+    if (existingConnections >= limits.maxConnectionsPerAddress) {
+      socket.disconnect(true)
+      return
+    }
+    connectionsByAddress.set(address, existingConnections + 1)
+    let rateWindowStartedAt = Date.now()
+    let commandsInWindow = 0
+    const rateLimited = () => {
+      const now = Date.now()
+      if (now - rateWindowStartedAt >= 1000 || now < rateWindowStartedAt) {
+        rateWindowStartedAt = now
+        commandsInWindow = 0
+      }
+      commandsInWindow += 1
+      return commandsInWindow > limits.maxCommandsPerSecond
+    }
     const requests = new Map<string, RequestCacheEntry>()
 
     const runCommand = <TData>(
@@ -94,6 +141,10 @@ export function registerRoomHandlers(
       action: () => Promise<Ack<TData>>,
     ) => {
       if (typeof ack !== 'function') return
+      if (rateLimited()) {
+        ack(failure(new DomainError('BAD_REQUEST', 'Command rate limit exceeded')))
+        return
+      }
       let requestId: string
       try {
         validateRequestId(payload)
@@ -139,7 +190,11 @@ export function registerRoomHandlers(
         }
 
         const candidate = new Game(payload.room)
-        const game = games.get(candidate.room) ?? candidate
+        const existingGame = games.get(candidate.room)
+        if (!existingGame && games.size >= limits.maxRooms) {
+          throw new DomainError('BAD_REQUEST', 'Server room capacity reached')
+        }
+        const game = existingGame ?? candidate
         const player = new Player({ playerId: createPlayerId(), playerName: payload.playerName, room: game.room })
         game.addPlayer(player)
         games.set(game.room, game)
@@ -239,6 +294,10 @@ export function registerRoomHandlers(
 
     socket.on('piece:request', (payload, ack) => {
       if (typeof ack !== 'function') return
+      if (rateLimited()) {
+        ack(failure(new DomainError('BAD_REQUEST', 'Command rate limit exceeded')))
+        return
+      }
       try {
         const membership = memberships.get(socket.id)
         if (!membership) throw new DomainError('NOT_IN_ROOM', 'Socket does not belong to a room')
@@ -402,6 +461,10 @@ export function registerRoomHandlers(
           scoreAwarded,
           totalScore: playerScore.score,
         })
+        const gameOver = scoreState.mode === 'score_rush' && game.roundPlayerCount >= 2
+          ? finishRoundIfEnded(game, scoreStore)
+          : null
+        if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)
         return { ok: true, data: result }
       })
     })
@@ -432,6 +495,11 @@ export function registerRoomHandlers(
         eventsForPlayer.add(payload.eventId)
         events.set(player.playerId, eventsForPlayer)
         topOutEventIds.set(game, events)
+        const scoreState = roundScores.get(game)
+        if (scoreState?.roundId === payload.roundId) {
+          scoreState.nextEliminationOrder += 1
+          scoreState.eliminatedOrder.set(player.playerId, scoreState.nextEliminationOrder)
+        }
         io.to(transportRoom(game.room)).emit('player:eliminated', {
           roundId: payload.roundId,
           ...player.toSummary(),
@@ -444,6 +512,9 @@ export function registerRoomHandlers(
     })
 
     socket.on('disconnect', () => {
+      const remainingConnections = (connectionsByAddress.get(address) ?? 1) - 1
+      if (remainingConnections <= 0) connectionsByAddress.delete(address)
+      else connectionsByAddress.set(address, remainingConnections)
       const membership = memberships.get(socket.id)
       if (!membership) return
       const { game, player } = membership
@@ -476,14 +547,56 @@ function beginScoreRound(game: Game): void {
       linesCleared: 0,
     }])),
     events: new Map(),
+    eliminatedOrder: new Map(),
+    nextEliminationOrder: 0,
     persisted: false,
   })
 }
 
-function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = false): GameOverPayload | null {
+function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = false): BonusGameOverPayload | null {
   const roundId = game.roundId
   if (game.phase !== 'running' || roundId === null) return null
   const activePlayers = game.players.filter((player) => player.active)
+
+  const scoreState = roundScores.get(game)
+  if (scoreState?.roundId === roundId && scoreState.mode === 'score_rush' && game.roundPlayerCount >= 2) {
+    if (activePlayers.length >= 2) return null
+
+    let winner: Player | null = null
+    if (activePlayers.length === 1) {
+      const candidate = activePlayers[0]!
+      const candidateScore = scoreState.players.get(candidate.playerId)?.score ?? 0
+      const bestOtherScore = game.players
+        .filter((player) => player !== candidate)
+        .reduce((best, player) => Math.max(best, scoreState.players.get(player.playerId)?.score ?? 0), -1)
+      if (bestOtherScore > candidateScore) return null
+      winner = candidate
+    } else if (game.players.length > 0) {
+      winner = game.players.reduce((best, player) => {
+        if (best === null) return player
+        const playerScore = scoreState.players.get(player.playerId)?.score ?? 0
+        const bestScore = scoreState.players.get(best.playerId)?.score ?? 0
+        if (playerScore > bestScore) return player
+        if (playerScore < bestScore) return best
+        return (scoreState.eliminatedOrder.get(player.playerId) ?? 0) >
+          (scoreState.eliminatedOrder.get(best.playerId) ?? 0)
+          ? player
+          : best
+      }, null as Player | null)
+    }
+
+    if (winner) {
+      game.finishRound('highest_score', winner.playerId)
+      persistRoundScores(game, roundId, scoreStore)
+      return { roundId, reason: 'highest_score', winner: winner.toSummary() }
+    }
+
+    // An empty room has no recipient for game:over, but completed results still persist.
+    game.finishRound('no_active_players', null)
+    persistRoundScores(game, roundId, scoreStore)
+    return null
+  }
+
   if (activePlayers.length > 1) return null
 
   const reason = activePlayers.length === 1
@@ -493,6 +606,13 @@ function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = fal
       : 'no_active_players'
   const winnerId = reason === 'last_player' ? activePlayers[0].playerId : null
   game.finishRound(reason, winnerId)
+  persistRoundScores(game, roundId, scoreStore)
+  return reason === 'last_player'
+    ? { roundId, reason, winner: activePlayers[0].toSummary() }
+    : { roundId, reason, winner: null }
+}
+
+function persistRoundScores(game: Game, roundId: string, scoreStore: ScoreStore): void {
   const scoreState = roundScores.get(game)
   if (scoreState && !scoreState.persisted) {
     scoreState.persisted = true
@@ -511,9 +631,6 @@ function finishRoundIfEnded(game: Game, scoreStore: ScoreStore, soloTopOut = fal
         process.stderr.write(`Failed to persist completed round scores: ${error instanceof Error ? error.message : String(error)}\n`)
       })
   }
-  return reason === 'last_player'
-    ? { roundId, reason, winner: activePlayers[0].toSummary() }
-    : { roundId, reason, winner: null }
 }
 
 function toRoomPlayer(player: Player) {
