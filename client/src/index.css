@@ -555,9 +555,14 @@ body {
     transform: scale(1, 0);
   }
 }
+@keyframes line-clear-fade {
+  from {
+    opacity: 0.6;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .line-clear {
-    animation: none;
+    animation: line-clear-fade 300ms ease-out;
   }
 }
 
