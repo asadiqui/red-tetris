@@ -33,8 +33,7 @@ const RULES: readonly { readonly id: string; readonly text: ReactNode }[] = [
     id: 'winner',
     text: (
       <>
-        In Classic and Fast, the <Highlight>last player still standing wins</Highlight>. Solo rounds
-        end when you top out.
+        In Classic and Fast, the <Highlight>last player still standing wins</Highlight>.
       </>
     ),
   },
@@ -51,9 +50,17 @@ const RULES: readonly { readonly id: string; readonly text: ReactNode }[] = [
     id: 'score-rush',
     text: (
       <>
-        In Score Rush, the <Highlight>highest score wins</Highlight>, even after you top out. Every
-        10 lines raise your level: pieces fall faster and lines give more points. Leaving gives up
-        your score.
+        In Score Rush with other players, the <Highlight>highest score wins</Highlight>, even after
+        you top out. Every 10 lines raise your level: pieces fall faster and lines give more points.
+        Leaving gives up your score.
+      </>
+    ),
+  },
+  {
+    id: 'solo',
+    text: (
+      <>
+        In every mode, a solo round <Highlight>ends when you top out, with no winner</Highlight>.
       </>
     ),
   },
