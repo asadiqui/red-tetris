@@ -6,6 +6,7 @@ import { BOARD_HEIGHT, BOARD_WIDTH } from '../engine/constants'
 import { createLocalPieceSource } from '../game/pieceSource'
 import type { RoomCommands } from '../game/roomCommands'
 import { hostChanged, modeChanged } from '../store/actions'
+import { boardFromRows } from '../test/boardArt'
 import { alwaysPick } from '../test/pieces'
 import { member, renderWithStore } from '../test/renderWithStore'
 import { DisconnectedScreen } from './DisconnectedScreen'
@@ -309,6 +310,17 @@ describe('PlayingScreen', () => {
     await act(async () => {})
     await userEvent.keyboard(' ')
     expect(screen.getAllByTestId('drop-trail')).toHaveLength(3)
+    expect(store.getState().play.piece).not.toBeNull()
+  })
+
+  it('animates a cleared row while the next piece is already falling', async () => {
+    const { store } = renderWithStore(<PlayingScreen pieceSource={source()} />, {
+      session: { phase: 'running', roundId: 'local-1', playerId: 'me', players: [me()] },
+      play: { roundId: 'local-1', board: boardFromRows(['III...IIII']) },
+    })
+    await act(async () => {})
+    await userEvent.keyboard(' ')
+    expect(screen.getAllByTestId('line-clear')).toHaveLength(1)
     expect(store.getState().play.piece).not.toBeNull()
   })
 

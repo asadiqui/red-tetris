@@ -101,49 +101,50 @@ describe('lockPiece', () => {
 })
 
 describe('clearLines', () => {
-  it.each<[string, string[], string[], number]>([
+  it.each<[string, string[], string[], number[]]>([
     [
       'clears nothing when no row is full',
       ['I.........', 'IIII.IIIII'],
       ['I.........', 'IIII.IIIII'],
-      0,
+      [],
     ],
     [
       'clears one full row and drops the rows above',
       ['..T.......', 'LLLLLLLLLL'],
       ['..T.......'],
-      1,
+      [19],
     ],
-    ['clears two full rows', ['J.........', 'ZZZZZZZZZZ', 'SSSSSSSSSS'], ['J.........'], 2],
+    ['clears two full rows', ['J.........', 'ZZZZZZZZZZ', 'SSSSSSSSSS'], ['J.........'], [18, 19]],
     [
       'clears three full rows',
       ['O.........', 'IIIIIIIIII', 'IIIIIIIIII', 'IIIIIIIIII'],
       ['O.........'],
-      3,
+      [17, 18, 19],
     ],
     [
       'clears four full rows',
       ['T.........', 'IIIIIIIIII', 'IIIIIIIIII', 'IIIIIIIIII', 'IIIIIIIIII'],
       ['T.........'],
-      4,
+      [16, 17, 18, 19],
     ],
     [
       'clears rows that are not next to each other',
       ['LLLLLLLLLL', 'J.J.J.J.J.', 'OOOOOOOOOO', '.S.S.S.S.S'],
       ['J.J.J.J.J.', '.S.S.S.S.S'],
-      2,
+      [16, 18],
     ],
     [
       'never clears a penalty row',
       ['IIIIIIIIII', 'XXXXXXXXXX', 'XXXXXXXXXX'],
       ['XXXXXXXXXX', 'XXXXXXXXXX'],
-      1,
+      [17],
     ],
-  ])('%s', (_, before, after, cleared) => {
+  ])('%s', (_, before, after, clearedRows) => {
     const result = clearLines(boardFromRows(before))
     expect(boardToRows(result.board)).toEqual(after)
     expect(result.board).toHaveLength(BOARD_HEIGHT)
-    expect(result.cleared).toBe(cleared)
+    expect(result.cleared).toBe(clearedRows.length)
+    expect(result.clearedRows).toEqual(clearedRows)
   })
 })
 

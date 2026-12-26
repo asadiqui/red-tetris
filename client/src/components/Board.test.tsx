@@ -65,4 +65,29 @@ describe('Board', () => {
     expect(screen.queryByTestId('drop-trail')).toBeNull()
     expect(screen.getByTestId('cyber-frame').className).toContain('board-bump')
   })
+
+  it('shows no line clear before one happens', () => {
+    render(<Board board={emptyBoard()} />)
+    expect(screen.queryByTestId('line-clear')).toBeNull()
+  })
+
+  it('draws one bar over each cleared row, without adding cells', () => {
+    const lineClear = { count: 1, rows: [16, 18] }
+    const { container } = render(<Board board={emptyBoard()} lineClear={lineClear} />)
+    const [first, second, ...others] = screen.getAllByTestId('line-clear')
+    expect(first).toHaveStyle({ top: '80%', height: '5%' })
+    expect(second).toHaveStyle({ top: '90%', height: '5%' })
+    expect(others).toEqual([])
+    expect(container.querySelectorAll('[data-cell]')).toHaveLength(BOARD_WIDTH * BOARD_HEIGHT)
+  })
+
+  it('restarts the animation on the next clear, and not on other renders', () => {
+    const lineClear = { count: 1, rows: [19] }
+    const { rerender } = render(<Board board={emptyBoard()} lineClear={lineClear} />)
+    const bar = screen.getByTestId('line-clear')
+    rerender(<Board board={emptyBoard()} lineClear={lineClear} />)
+    expect(screen.getByTestId('line-clear')).toBe(bar)
+    rerender(<Board board={emptyBoard()} lineClear={{ count: 2, rows: [19] }} />)
+    expect(screen.getByTestId('line-clear')).not.toBe(bar)
+  })
 })

@@ -9,6 +9,7 @@ import {
   tick,
   tryMove,
   tryRotate,
+  type LockResult,
   type TrailColumn,
 } from '../engine/piece'
 import type { ActivePiece, BoardGrid } from '../engine/types'
@@ -34,6 +35,11 @@ export type HardDrop = {
   readonly trail: readonly TrailColumn[]
 }
 
+export type LineClear = {
+  readonly count: number
+  readonly rows: readonly number[]
+}
+
 export type PlayState = {
   readonly roundId: string | null
   readonly board: BoardGrid
@@ -46,6 +52,7 @@ export type PlayState = {
   readonly lastCleared: number
   readonly acceptedLines: number
   readonly lastHardDrop: HardDrop | null
+  readonly lastLineClear: LineClear | null
   readonly toppedOut: boolean
   readonly roundOver: boolean
   readonly solo: boolean
@@ -64,6 +71,7 @@ export const initialPlayState: PlayState = {
   lastCleared: 0,
   acceptedLines: 0,
   lastHardDrop: null,
+  lastLineClear: null,
   toppedOut: false,
   roundOver: false,
   solo: false,
@@ -116,12 +124,16 @@ const applyMove = (state: PlayState, moved: ActivePiece | null): PlayState =>
     ? state
     : { ...state, piece: moved, grounded: groundedAfterMove(state.board, moved, state.grounded) }
 
-const locked = (state: PlayState, board: BoardGrid, cleared: number): PlayState => ({
+const locked = (state: PlayState, { board, cleared, clearedRows }: LockResult): PlayState => ({
   ...state,
   board,
   piece: null,
   grounded: false,
   lastCleared: cleared,
+  lastLineClear:
+    cleared > 0
+      ? { count: (state.lastLineClear?.count ?? 0) + 1, rows: clearedRows }
+      : state.lastLineClear,
 })
 
 export const playReducer = (
@@ -166,13 +178,13 @@ export const playReducer = (
   if (ticked.match(action)) {
     const result = tick(state.board, state.piece, state.grounded)
     return result.locked
-      ? locked(state, result.board, result.cleared)
+      ? locked(state, result)
       : { ...state, piece: result.piece, grounded: result.grounded }
   }
   if (hardDropped.match(action)) {
     const result = hardDrop(state.board, state.piece)
     return {
-      ...locked(state, result.board, result.cleared),
+      ...locked(state, result),
       lastHardDrop: { count: (state.lastHardDrop?.count ?? 0) + 1, trail: result.trail },
     }
   }
