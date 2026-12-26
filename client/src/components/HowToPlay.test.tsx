@@ -38,10 +38,32 @@ describe('HowToPlay', () => {
       'same pieces in the same order',
       'n \u2212 1 solid rows',
       'last player still standing wins',
+      '40, 100, 300 or 1,200 points',
+      'highest score wins',
+      'ends when you top out, with no winner',
       'already started',
       'share the room code',
       'case-sensitive',
       'host starts the round',
+    ])
+  })
+
+  it('explains Score Rush with other players: winner, levels and leaving', () => {
+    render(<HowToPlay onClose={vi.fn()} />)
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).toHaveTextContent(
+      'In Score Rush with other players, the highest score wins, even after you top out',
+    )
+    expect(dialog).toHaveTextContent('Every 10 lines raise your level')
+    expect(dialog).toHaveTextContent('Leaving gives up your score')
+  })
+
+  it('says a solo round has no winner, in every mode', () => {
+    render(<HowToPlay onClose={vi.fn()} />)
+    const rules = screen.getAllByRole('listitem').map((item) => item.textContent)
+    expect(rules).toContain('In every mode, a solo round ends when you top out, with no winner.')
+    expect(rules.filter((rule) => rule?.includes('Score Rush'))).toEqual([
+      expect.stringContaining('In Score Rush with other players, the highest score wins'),
     ])
   })
 
