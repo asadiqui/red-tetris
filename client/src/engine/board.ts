@@ -33,12 +33,16 @@ export const lockPiece = (board: BoardGrid, piece: ActivePiece): BoardGrid => {
   )
 }
 
-export const clearLines = (board: BoardGrid): { board: BoardGrid; cleared: number } => {
-  const kept = board.filter((row) => !rowIsClearable(row))
-  const cleared = board.length - kept.length
+export const clearLines = (
+  board: BoardGrid,
+): { board: BoardGrid; cleared: number; clearedRows: readonly number[] } => {
+  const clearedRows = board.flatMap((row, y) => (rowIsClearable(row) ? [y] : []))
+  const kept = board.filter((_, y) => !clearedRows.includes(y))
+  const cleared = clearedRows.length
   return {
     board: [...Array.from({ length: cleared }, emptyRow), ...kept],
     cleared,
+    clearedRows,
   }
 }
 

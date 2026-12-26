@@ -72,7 +72,7 @@ Start, Restart and the mode selector call the connection's `RoomCommands`, and `
 
 ## Components
 
-- `Board`: 200 square cells in a CSS Grid inside a `CyberFrame`; the falling piece is merged onto a copy by `selectVisibleBoard`. Its width shrinks with the window height so all 20 rows fit, and from `md` with the window width so the side panels fit. Piece and penalty cells use the bevelled `.cell-block` style from `index.css`. A hard drop shows a 150 ms trail and a small bump of the frame, in CSS only: the piece has already locked, and reduced motion turns both off.
+- `Board`: 200 square cells in a CSS Grid inside a `CyberFrame`; the falling piece is merged onto a copy by `selectVisibleBoard`. Its width shrinks with the window height so all 20 rows fit, and from `md` with the window width so the side panels fit. Piece and penalty cells use the bevelled `.cell-block` style from `index.css`. A hard drop shows a 150 ms trail and a small bump of the frame, in CSS only: the piece has already locked, and reduced motion turns both off. A line clear shows a 300 ms bright bar over each cleared row in the same way: the rows are already gone from the board, so the animation never delays play.
 - `CyberFrame`: a panel with cut corners and a glowing red edge (`.cyber-frame` in `index.css`); `size="small"` cuts smaller corners. Used by the landing card, the board and the side panels.
 - `NextPiece`: the first buffered piece in its spawn rotation, in a 4×4 grid whose empty cells are transparent; empty while nothing is buffered.
 - `PlayerSlots`: the waiting room's five places. Free ones are dashed from `sm`; below that the players are a list and one line says how many places are left.

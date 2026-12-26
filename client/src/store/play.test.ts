@@ -52,6 +52,7 @@ describe('roundStarted', () => {
       toppedOut: true,
       roundOver: true,
       lastCleared: 2,
+      lastLineClear: { count: 3, rows: [18, 19] },
       acceptedLines: 34,
     }
     const next = playReducer(dirty, roundStarted({ roundId: 'round-2', players: [] }))
@@ -439,5 +440,52 @@ describe('joinSucceeded', () => {
       }),
     )
     expect(joined).toEqual(initialPlayState)
+  })
+})
+
+describe('lastLineClear', () => {
+  const beforeClear = (rows: string[], y = 18): PlayState => ({
+    ...playing(['O', 'O', 'O']),
+    board: boardFromRows(rows),
+    piece: { type: 'O', rotation: 0, x: 3, y },
+    grounded: true,
+  })
+  const full = 'IIII..IIII'
+
+  it.each([
+    ['a tick', ticked()],
+    ['a hard drop', hardDropped()],
+  ])('records the rows cleared by %s, and keeps them when the next piece spawns', (_, action) => {
+    const cleared = playReducer(beforeClear([full, full]), action)
+    expect(cleared.lastLineClear).toEqual({ count: 1, rows: [18, 19] })
+    expect(playReducer(cleared, spawnNext()).lastLineClear).toBe(cleared.lastLineClear)
+  })
+
+  it('records only the full rows', () => {
+    const state = playReducer(beforeClear(['III...IIII', full]), hardDropped())
+    expect(state.lastLineClear).toEqual({ count: 1, rows: [19] })
+  })
+
+  it.each([
+    ['a tick', ticked()],
+    ['a hard drop', hardDropped()],
+  ])('is unchanged when %s locks without a clear', (_, action) => {
+    const lastLineClear = { count: 2, rows: [19] }
+    const state = { ...beforeClear([]), lastLineClear }
+    const next = playReducer(state, action)
+    expect(next.piece).toBeNull()
+    expect(next.lastLineClear).toBe(lastLineClear)
+  })
+
+  it('counts every clear of the round, so the same rows animate again', () => {
+    const once = playReducer(beforeClear([full, full]), hardDropped())
+    const again = { ...beforeClear([full, full]), lastLineClear: once.lastLineClear }
+    expect(playReducer(again, hardDropped()).lastLineClear).toEqual({ count: 2, rows: [18, 19] })
+  })
+
+  it('is forgotten when a new round starts', () => {
+    const cleared = playReducer(beforeClear([full, full]), hardDropped())
+    const next = playReducer(cleared, roundStarted({ roundId: 'round-2', players: [] }))
+    expect(next.lastLineClear).toBeNull()
   })
 })

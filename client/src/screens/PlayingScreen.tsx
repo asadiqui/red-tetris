@@ -31,6 +31,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
   const opponents = useSelector(selectOpponents)
   const ownScore = useSelector(selectOwnScore)
   const hardDrop = useSelector((state: RootState) => state.play.lastHardDrop)
+  const lineClear = useSelector((state: RootState) => state.play.lastLineClear)
   const lines = useSelector((state: RootState) => state.play.acceptedLines)
   const paused = useSelector((state: RootState) => state.play.paused)
   const mode = useSelector((state: RootState) => state.session.mode)
@@ -46,7 +47,7 @@ export function PlayingScreen({ pieceSource }: PlayingScreenProps) {
       <Arena
         board={
           <div className="relative">
-            <Board board={paused ? EMPTY_BOARD : board} hardDrop={hardDrop} />
+            <Board board={paused ? EMPTY_BOARD : board} hardDrop={hardDrop} lineClear={lineClear} />
             {paused && (
               <div
                 role="status"

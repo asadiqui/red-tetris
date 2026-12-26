@@ -6,6 +6,7 @@ import type { ActivePiece, BoardGrid } from './types'
 export type LockResult = {
   readonly board: BoardGrid
   readonly cleared: number
+  readonly clearedRows: readonly number[]
 }
 
 export type TrailColumn = {

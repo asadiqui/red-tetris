@@ -533,6 +533,34 @@ body {
   }
 }
 
+/* Line clear */
+.line-clear {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  pointer-events: none;
+  opacity: 0;
+  background: #fff;
+  box-shadow: 0 0 16px var(--color-crt-accent);
+  animation: line-clear 300ms ease-in;
+}
+@keyframes line-clear {
+  from,
+  25% {
+    opacity: 0.95;
+    transform: none;
+  }
+  to {
+    opacity: 0.4;
+    transform: scale(1, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .line-clear {
+    animation: none;
+  }
+}
+
 .level-up {
   animation: level-up 600ms ease-out;
 }

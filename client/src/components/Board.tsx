@@ -1,12 +1,13 @@
 import { BOARD_HEIGHT, BOARD_WIDTH } from '../engine/constants'
 import type { BoardGrid } from '../engine/types'
-import type { HardDrop } from '../store/play'
+import type { HardDrop, LineClear } from '../store/play'
 import { CELL_STYLE } from '../theme/pieceStyle'
 import { CyberFrame } from './CyberFrame'
 
 type BoardProps = {
   readonly board: BoardGrid
   readonly hardDrop?: HardDrop | null
+  readonly lineClear?: LineClear | null
 }
 
 const bumpClass = (hardDrop: HardDrop | null) => {
@@ -16,7 +17,7 @@ const bumpClass = (hardDrop: HardDrop | null) => {
 
 const percent = (cells: number, total: number) => `${(cells / total) * 100}%`
 
-export function Board({ board, hardDrop = null }: BoardProps) {
+export function Board({ board, hardDrop = null, lineClear = null }: BoardProps) {
   return (
     <CyberFrame className={bumpClass(hardDrop)} innerClassName="p-3 sm:p-4">
       <div
@@ -50,6 +51,15 @@ export function Board({ board, hardDrop = null }: BoardProps) {
               width: percent(1, BOARD_WIDTH),
               height: percent(rows, BOARD_HEIGHT),
             }}
+          />
+        ))}
+        {lineClear?.rows.map((y) => (
+          <div
+            key={`clear-${lineClear.count}-${y}`}
+            data-testid="line-clear"
+            aria-hidden="true"
+            className="line-clear"
+            style={{ top: percent(y, BOARD_HEIGHT), height: percent(1, BOARD_HEIGHT) }}
           />
         ))}
       </div>
