@@ -27,6 +27,13 @@ const CONTENT_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const SECURITY_HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; connect-src 'self' ws: wss:; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+
 const send = (
   response: ServerResponse,
   status: number,
@@ -36,6 +43,7 @@ const send = (
   response.writeHead(status, {
     "content-type": contentType,
     "cache-control": "no-store",
+    ...SECURITY_HEADERS,
   });
   response.end(body);
 };
@@ -49,6 +57,7 @@ const sendJson = (
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    ...SECURITY_HEADERS,
   });
   response.end(headOnly ? undefined : JSON.stringify(body));
 };
@@ -117,18 +126,22 @@ async function serveBuildFile(
     "content-type": CONTENT_TYPES[file.extension] ?? "application/octet-stream",
     "content-length": file.body.byteLength,
     "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
+    ...SECURITY_HEADERS,
   });
   response.end(headOnly ? undefined : file.body);
   return true;
 }
 
-export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore) {
+export function createHttpHandler(
+  buildDirectory: string,
+  scoreStore: ScoreStore,
+) {
   return async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, {
         allow: "GET, HEAD",
         "content-type": "text/plain; charset=utf-8",
+        ...SECURITY_HEADERS,
       });
       response.end("Method not allowed");
       return;
@@ -159,33 +172,96 @@ export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore
     if (pathname === "/leaderboard.json") {
       const headOnly = request.method === "HEAD";
       const limitValues = parsedUrl.searchParams.getAll("limit");
+      const modeValues = parsedUrl.searchParams.getAll("mode");
+      let mode = "classic";
+      if (modeValues.length > 1) {
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard mode.",
+            },
+          },
+          headOnly,
+        );
+        return;
+      }
+      if (modeValues.length === 1) {
+        mode = modeValues[0]!;
+      }
+      if (
+        mode !== "classic" &&
+        mode !== "increased_gravity" &&
+        mode !== "score_rush"
+      ) {
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard mode.",
+            },
+          },
+          headOnly,
+        );
+        return;
+      }
+
       let limit = 10;
       if (limitValues.length > 1) {
-        sendJson(response, 400, {
-          error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
-        }, headOnly);
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard limit.",
+            },
+          },
+          headOnly,
+        );
         return;
       }
       if (limitValues.length === 1) {
         const rawLimit = limitValues[0]!;
         if (!/^\d+$/.test(rawLimit)) {
-          sendJson(response, 400, {
-            error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
-          }, headOnly);
+          sendJson(
+            response,
+            400,
+            {
+              error: {
+                code: "BAD_REQUEST",
+                message: "Invalid leaderboard limit.",
+              },
+            },
+            headOnly,
+          );
           return;
         }
         limit = Number(rawLimit);
       }
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
-        sendJson(response, 400, {
-          error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
-        }, headOnly);
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard limit.",
+            },
+          },
+          headOnly,
+        );
         return;
       }
 
       try {
         const storedEntries = await scoreStore.readAll();
         const entries: LeaderboardEntry[] = [...storedEntries]
+          .filter((entry) => entry.mode === mode)
           .sort(compareLeaderboardScores)
           .slice(0, limit)
           .map(({ playerName, score, completedAt, mode }) => ({
@@ -196,12 +272,17 @@ export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore
           }));
         sendJson(response, 200, { entries }, headOnly);
       } catch {
-        sendJson(response, 500, {
-          error: {
-            code: "INTERNAL_ERROR",
-            message: "Unable to read the leaderboard.",
+        sendJson(
+          response,
+          500,
+          {
+            error: {
+              code: "INTERNAL_ERROR",
+              message: "Unable to read the leaderboard.",
+            },
           },
-        }, headOnly);
+          headOnly,
+        );
       }
       return;
     }
