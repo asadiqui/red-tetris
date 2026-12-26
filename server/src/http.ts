@@ -27,6 +27,13 @@ const CONTENT_TYPES: Record<string, string> = {
   ".woff2": "font/woff2",
 };
 
+const SECURITY_HEADERS = {
+  "content-security-policy":
+    "default-src 'self'; connect-src 'self' ws: wss:; font-src 'self' data:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+};
+
 const send = (
   response: ServerResponse,
   status: number,
@@ -36,6 +43,7 @@ const send = (
   response.writeHead(status, {
     "content-type": contentType,
     "cache-control": "no-store",
+    ...SECURITY_HEADERS,
   });
   response.end(body);
 };
@@ -49,6 +57,7 @@ const sendJson = (
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",
+    ...SECURITY_HEADERS,
   });
   response.end(headOnly ? undefined : JSON.stringify(body));
 };
@@ -117,7 +126,7 @@ async function serveBuildFile(
     "content-type": CONTENT_TYPES[file.extension] ?? "application/octet-stream",
     "content-length": file.body.byteLength,
     "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
+    ...SECURITY_HEADERS,
   });
   response.end(headOnly ? undefined : file.body);
   return true;
@@ -132,6 +141,7 @@ export function createHttpHandler(
       response.writeHead(405, {
         allow: "GET, HEAD",
         "content-type": "text/plain; charset=utf-8",
+        ...SECURITY_HEADERS,
       });
       response.end("Method not allowed");
       return;

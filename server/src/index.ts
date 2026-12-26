@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Server } from 'socket.io'
 import { createHttpHandler } from './http.js'
-import { registerRoomHandlers, type PieceTypePicker, type RuntimeClientEvents, type RuntimeServerEvents } from './rooms.js'
+import { DEFAULT_SERVER_LIMITS, registerRoomHandlers, type PieceTypePicker, type RuntimeClientEvents, type RuntimeServerEvents, type ServerLimits } from './rooms.js'
 import { InMemoryScoreStore, JsonScoreStore, type ScoreStore } from './bonus/score-store.js'
 
 const serverDirectory = dirname(fileURLToPath(import.meta.url))
@@ -17,10 +17,14 @@ export function createGameServer(
   pickPieceType?: PieceTypePicker,
   clientBuildDirectory = DEFAULT_CLIENT_BUILD_DIRECTORY,
   scoreStore: ScoreStore = new InMemoryScoreStore(),
+  limits: Partial<ServerLimits> = {},
 ) {
   const httpServer = createServer(createHttpHandler(clientBuildDirectory, scoreStore))
   const io = new Server<RuntimeClientEvents, RuntimeServerEvents>(httpServer, { serveClient: false })
-  registerRoomHandlers(io, scoreStore, createPlayerId, createRoundId, pickPieceType)
+  registerRoomHandlers(io, scoreStore, createPlayerId, createRoundId, pickPieceType, {
+    ...DEFAULT_SERVER_LIMITS,
+    ...limits,
+  })
   return { httpServer, io }
 }
 
