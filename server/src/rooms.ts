@@ -461,7 +461,7 @@ export function registerRoomHandlers(
           scoreAwarded,
           totalScore: playerScore.score,
         })
-        const gameOver = scoreState.mode === 'score_rush'
+        const gameOver = scoreState.mode === 'score_rush' && game.roundPlayerCount >= 2
           ? finishRoundIfEnded(game, scoreStore)
           : null
         if (gameOver) io.to(transportRoom(game.room)).emit('game:over', gameOver)

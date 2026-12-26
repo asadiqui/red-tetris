@@ -1019,6 +1019,55 @@ describe('Socket.IO room membership', () => {
     expect(await noEarlyGameOver).toBe(true)
   })
 
+  it('keeps solo Score Rush running after a clear and ends it only at top-out', async () => {
+    await setup()
+    const solo = await client()
+    await join(solo, 'rush-solo-join', 'rush-solo', 'Solo')
+    expect(await setMode(solo, 'rush-solo-set', 'score_rush')).toEqual({
+      ok: true,
+      data: { mode: 'score_rush' },
+    })
+    const started = await start(solo, 'rush-solo-start')
+    if (!started.ok) throw new Error('Expected solo Score Rush round to start')
+
+    const noEarlyGameOver = expectNoEvent(solo, 'game:over')
+    expect(await reportLines(solo, 'rush-solo-clear', started.data.roundId, 'rush-solo-clear-event', 1))
+      .toMatchObject({ ok: true, data: { scoreAwarded: 40, totalScore: 40 } })
+    expect(await noEarlyGameOver).toBe(true)
+
+    const over = listen<BonusGameOverPayload>(solo, 'game:over')
+    await topOut(solo, 'rush-solo-topout', started.data.roundId, 'rush-solo-topout-event')
+    expect(await over).toEqual({ roundId: started.data.roundId, reason: 'solo_top_out', winner: null })
+  })
+
+  it('awards a tied Score Rush score to the last eliminated player', async () => {
+    await setup()
+    const alice = await client()
+    const bob = await client()
+    const carol = await client()
+    await join(alice, 'rush-tie-alice-join', 'rush-tie', 'Alice')
+    await join(bob, 'rush-tie-bob-join', 'rush-tie', 'Bob')
+    await join(carol, 'rush-tie-carol-join', 'rush-tie', 'Carol')
+    await setMode(alice, 'rush-tie-set-mode', 'score_rush')
+    const started = await start(alice, 'rush-tie-start')
+    if (!started.ok) throw new Error('Expected Score Rush round to start')
+
+    await reportLines(alice, 'rush-tie-alice-score', started.data.roundId, 'rush-tie-alice-event', 2)
+    await reportLines(bob, 'rush-tie-bob-score', started.data.roundId, 'rush-tie-bob-event', 2)
+    const noEarlyGameOver = expectNoEvent(alice, 'game:over')
+    await topOut(alice, 'rush-tie-alice-topout', started.data.roundId, 'rush-tie-alice-out-event')
+    await topOut(bob, 'rush-tie-bob-topout', started.data.roundId, 'rush-tie-bob-out-event')
+    expect(await noEarlyGameOver).toBe(true)
+
+    const over = listen<BonusGameOverPayload>(alice, 'game:over')
+    await topOut(carol, 'rush-tie-carol-topout', started.data.roundId, 'rush-tie-carol-out-event')
+    expect(await over).toEqual({
+      roundId: started.data.roundId,
+      reason: 'highest_score',
+      winner: { playerId: 'server-player-2', playerName: 'Bob' },
+    })
+  })
+
   it('applies Score Rush levels before a clear, ignores duplicate clear scores, and resets on restart', async () => {
     await setup()
     const alice = await client()
