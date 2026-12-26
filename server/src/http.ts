@@ -123,7 +123,10 @@ async function serveBuildFile(
   return true;
 }
 
-export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore) {
+export function createHttpHandler(
+  buildDirectory: string,
+  scoreStore: ScoreStore,
+) {
   return async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, {
@@ -159,33 +162,96 @@ export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore
     if (pathname === "/leaderboard.json") {
       const headOnly = request.method === "HEAD";
       const limitValues = parsedUrl.searchParams.getAll("limit");
+      const modeValues = parsedUrl.searchParams.getAll("mode");
+      let mode = "classic";
+      if (modeValues.length > 1) {
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard mode.",
+            },
+          },
+          headOnly,
+        );
+        return;
+      }
+      if (modeValues.length === 1) {
+        mode = modeValues[0]!;
+      }
+      if (
+        mode !== "classic" &&
+        mode !== "increased_gravity" &&
+        mode !== "score_rush"
+      ) {
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard mode.",
+            },
+          },
+          headOnly,
+        );
+        return;
+      }
+
       let limit = 10;
       if (limitValues.length > 1) {
-        sendJson(response, 400, {
-          error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
-        }, headOnly);
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard limit.",
+            },
+          },
+          headOnly,
+        );
         return;
       }
       if (limitValues.length === 1) {
         const rawLimit = limitValues[0]!;
         if (!/^\d+$/.test(rawLimit)) {
-          sendJson(response, 400, {
-            error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
-          }, headOnly);
+          sendJson(
+            response,
+            400,
+            {
+              error: {
+                code: "BAD_REQUEST",
+                message: "Invalid leaderboard limit.",
+              },
+            },
+            headOnly,
+          );
           return;
         }
         limit = Number(rawLimit);
       }
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) {
-        sendJson(response, 400, {
-          error: { code: "BAD_REQUEST", message: "Invalid leaderboard limit." },
-        }, headOnly);
+        sendJson(
+          response,
+          400,
+          {
+            error: {
+              code: "BAD_REQUEST",
+              message: "Invalid leaderboard limit.",
+            },
+          },
+          headOnly,
+        );
         return;
       }
 
       try {
         const storedEntries = await scoreStore.readAll();
         const entries: LeaderboardEntry[] = [...storedEntries]
+          .filter((entry) => entry.mode === mode)
           .sort(compareLeaderboardScores)
           .slice(0, limit)
           .map(({ playerName, score, completedAt, mode }) => ({
@@ -196,12 +262,17 @@ export function createHttpHandler(buildDirectory: string, scoreStore: ScoreStore
           }));
         sendJson(response, 200, { entries }, headOnly);
       } catch {
-        sendJson(response, 500, {
-          error: {
-            code: "INTERNAL_ERROR",
-            message: "Unable to read the leaderboard.",
+        sendJson(
+          response,
+          500,
+          {
+            error: {
+              code: "INTERNAL_ERROR",
+              message: "Unable to read the leaderboard.",
+            },
           },
-        }, headOnly);
+          headOnly,
+        );
       }
       return;
     }
