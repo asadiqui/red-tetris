@@ -37,6 +37,11 @@ describe('LandingScreen', () => {
     expect(container.querySelector('img')).toBeNull()
   })
 
+  it('invites players to star the project on GitHub', () => {
+    renderLanding()
+    expect(screen.getByRole('link', { name: /give it a star on github/i })).toBeInTheDocument()
+  })
+
   it('opens with an empty name, no errors and both actions disabled', () => {
     renderLanding()
     expect(createName()).toHaveValue('')

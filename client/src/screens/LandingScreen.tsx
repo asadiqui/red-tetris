@@ -5,6 +5,7 @@ import { Wordmark } from '../components/Brand'
 import { CubeStack } from '../components/Cube'
 import { CyberFrame } from '../components/CyberFrame'
 import type { Cell } from '../components/floatingPieces'
+import { StarLink } from '../components/StarLink'
 import { fitsInAddress, generateRoomCode, roomPath } from '../routing/roomPath'
 import { validatePlayerName, validateRouteValue, type ValueResult } from '../routing/validateRoute'
 import type { RootState } from '../store/store'
@@ -242,6 +243,8 @@ export function LandingScreen({ makeRoomCode = generateRoomCode }: LandingScreen
       <p className="font-sans text-xs text-neutral-500 sm:hidden">
         You need a keyboard to play: arrows to move and rotate, Space to drop.
       </p>
+
+      <StarLink />
     </section>
   )
 }
